@@ -6,6 +6,9 @@
 #
 # Requires: JDK 17+, Android build-tools (d8), platform android.jar.
 #
+# Windows: run make from Git Bash or WSL (POSIX shell required); MSYS may rewrite
+# /data/local/tmp into a Windows path - in that case pass DEST=//data/local/tmp.
+#
 # Note: -source/-target 8 (not --release) is required because we compile
 # against android.jar via -bootclasspath, which --release forbids.
 
@@ -13,6 +16,7 @@ ANDROID_JAR ?= $(ANDROID_HOME)/platforms/android-34/android.jar
 D8          ?= d8
 ADB         ?= adb
 SERIAL      ?=
+DEST        ?= /data/local/tmp
 ADB_CMD     := $(ADB) $(if $(SERIAL),-s $(SERIAL),)
 
 SRC     := java/com/example/headless/HeadlessVD.java
@@ -43,10 +47,10 @@ dex: check-jar $(OUT)/.stamp
 
 # Only push the files that belong to this project (no wildcard copy on device).
 push: dex
-	$(ADB_CMD) push $(DEX) /data/local/tmp/headless.dex
+	$(ADB_CMD) push $(DEX) $(DEST)/headless.dex
 	@for f in $(SCRIPTS); do \
 	  echo "push $$f"; \
-	  $(ADB_CMD) push "$$f" "/data/local/tmp/$$(basename $$f)" || exit 1; \
+	  $(ADB_CMD) push "$$f" "$(DEST)/$$(basename $$f)" || exit 1; \
 	done
 
 # `adb shell run-as com.termux ...` only works on debuggable Termux builds

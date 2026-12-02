@@ -1,10 +1,13 @@
-# Build the HeadlessVD dex and install the shell helpers.
+# Build the HeadlessVD dex and push the shell helpers to the device.
 #
-#   make dex            # javac + d8 -> dex/classes.dex
-#   make push           # adb push scripts + dex to /data/local/tmp
-#   make install        # copy them into Termux $HOME
+#   make dex        # javac + d8 -> dex/classes.dex
+#   make push       # adb push dex + every scripts/*.sh to /data/local/tmp
+#   make install    # print the command to run *inside* Termux on the phone
 #
 # Requires: JDK 17+, Android build-tools (d8), platform android.jar.
+#
+# Note: -source/-target 8 (not --release) is required because we compile
+# against android.jar via -bootclasspath, which --release forbids.
 
 ANDROID_JAR ?= $(ANDROID_HOME)/platforms/android-34/android.jar
 D8          ?= d8
@@ -12,36 +15,48 @@ ADB         ?= adb
 SERIAL      ?=
 ADB_CMD     := $(ADB) $(if $(SERIAL),-s $(SERIAL),)
 
-SRC   := java/com/example/headless/HeadlessVD.java
-OUT   := out
-DEX   := dex/classes.dex
+SRC     := java/com/example/headless/HeadlessVD.java
+OUT     := out
+DEX     := dex/classes.dex
+SCRIPTS := $(wildcard scripts/*.sh)
 
-.PHONY: all dex push install clean
+.PHONY: all dex push install clean check-jar
 
 all: dex
+
+# Fail fast with a readable message instead of a javac path error.
+check-jar:
+	@test -f "$(ANDROID_JAR)" || { \
+	  echo "error: android.jar not found at $(ANDROID_JAR)"; \
+	  echo "       set ANDROID_HOME or pass ANDROID_JAR=/path/to/android.jar"; \
+	  exit 1; }
 
 $(OUT)/.stamp: $(SRC)
 	mkdir -p $(OUT)
 	javac -nowarn -source 8 -target 8 -bootclasspath $(ANDROID_JAR) -d $(OUT) $(SRC)
 	touch $@
 
-dex: $(OUT)/.stamp
+dex: check-jar $(OUT)/.stamp
 	mkdir -p dex
 	$(D8) --lib $(ANDROID_JAR) --output dex $(OUT)/com/example/headless/*.class
 	@echo "built $(DEX)"
 
+# Only push the files that belong to this project (no wildcard copy on device).
 push: dex
 	$(ADB_CMD) push $(DEX) /data/local/tmp/headless.dex
-	$(ADB_CMD) push scripts/vd_start.sh /data/local/tmp/vd_start.sh
-	$(ADB_CMD) push scripts/shot.sh /data/local/tmp/shot.sh
-	$(ADB_CMD) push scripts/ocr_panel.sh /data/local/tmp/ocr_panel.sh
-	$(ADB_CMD) push scripts/main_audio.sh /data/local/tmp/main_audio.sh
-	$(ADB_CMD) push scripts/comment_guard.sh /data/local/tmp/comment_guard.sh
-	$(ADB_CMD) push scripts/auto_pool.sh /data/local/tmp/auto_pool.sh
+	@for f in $(SCRIPTS); do \
+	  echo "push $$f"; \
+	  $(ADB_CMD) push "$$f" "/data/local/tmp/$$(basename $$f)" || exit 1; \
+	done
 
-install: push
-	$(ADB_CMD) shell run-as com.termux sh -c \
-	  'cp /data/local/tmp/*.sh files/home/ 2>/dev/null; cp /data/local/tmp/headless.dex files/home/ 2>/dev/null; chmod 700 files/home/*.sh'
+# `adb shell run-as com.termux ...` only works on debuggable Termux builds
+# (the GitHub debug APK). F-Droid / Play builds are not debuggable, so the copy
+# has to happen inside Termux itself - we only print the command.
+install:
+	@echo "Run this inside Termux on the phone (not on the host):"
+	@echo "  cd ~ && cp /data/local/tmp/*.sh . && cp /data/local/tmp/headless.dex . && chmod 700 *.sh"
+	@echo
+	@echo "Reason: run-as only works on debuggable Termux builds."
 
 clean:
 	rm -rf $(OUT) dex

@@ -47,7 +47,7 @@ say() {
 die() { echo "错误：$*" >&2; exit 2; }
 
 # ── rish 封装：所有需要 shell 权限的操作都走这里 ──
-R() { "$RISH" -c "$1" 2>&1; }
+R() { "$RISH" -c "$1" 2>&1 </dev/null; }
 
 rish_ok() {
   [ -x "$RISH" ] || return 1
@@ -72,14 +72,14 @@ check_cmds() {
 
 android_sdk() { getprop ro.build.version.sdk 2>/dev/null || R "getprop ro.build.version.sdk" 2>/dev/null; }
 
-is_termux() { [ -n "$TERMUX_VERSION" ] || [ -d /data/data/com.termux ]; }
+is_termux() { [ -n "${TERMUX_VERSION:-}" ] || [ -d /data/data/com.termux ]; }
 
 # ── 任务池解析 ──
 # 输出归一化后的行：pkg|prio|quota|cool|perm|activity
 parse_tasks() {
   local f="${1:-$VD_CONFIG/tasks.conf}"
   [ -f "$f" ] || { echo ""; return 1; }
-  while IFS= read -r line; do
+  while IFS= read -r line || [ -n "$line" ]; do
     case "$line" in ''|\#*) continue ;; esac
     printf '%s\n' "$line"
   done < "$f"

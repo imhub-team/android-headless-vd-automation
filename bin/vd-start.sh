@@ -7,7 +7,8 @@ load_config
 [ -x "$RISH" ] || die "找不到 rish（$RISH），请先完成 Shizuku 配置"
 [ -f "$DEX" ] || die "找不到 $DEX，请重新运行 bootstrap.sh"
 
-LOG="$VD_TMP/vd_headless.log"
+mkdir -p "$VD_LOGS" 2>/dev/null
+LOG="$VD_LOGS/vd_headless.log"   # Termux 无法在 /data/local/tmp 建文件，日志放这里
 
 # 控制文件属主是 shell，Termux 删不掉 —— 必须走 rish
 R "pkill -f com.example.headless.HeadlessVD" >/dev/null 2>&1

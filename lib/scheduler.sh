@@ -36,10 +36,10 @@ sched_run() {
       continue
     fi
     PKG[$n]="$pkg"
-    PRIO[$n]="${prio:-100}"
-    QUOTA[$n]="${quota:-30}"
-    COOL[$n]="${cool:-180}"
-    PERM[$n]="${perm:-0}"
+    PRIO[$n]=$(printf %s "${prio:-100}" | tr -d "[:space:]")
+    QUOTA[$n]=$(printf %s "${quota:-30}" | tr -d "[:space:]")
+    COOL[$n]=$(printf %s "${cool:-180}" | tr -d "[:space:]")
+    PERM[$n]=$(printf %s "${perm:-0}" | tr -d "[:space:]")
     ACT[$n]="$(echo "${act:-}" | tr -d '[:space:]')"
     say "TASK[$n] pkg=$pkg prio=${PRIO[$n]} quota=${QUOTA[$n]} cool=${COOL[$n]} perm=${PERM[$n]}"
     n=$((n + 1))

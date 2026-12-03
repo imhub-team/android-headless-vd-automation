@@ -2,6 +2,16 @@
 # 公共：路径、配置加载、日志、rish 封装、依赖探测
 # 被 vd-auto / lib/scheduler.sh 引用，不要直接执行。
 
+# ── PATH 归一化 ──
+# cron 环境里的 PATH 很短，/system/bin 往往不在其中，会导致 dumpsys/input 找不到
+for d in /system/bin /system/xbin /data/data/com.termux/files/usr/bin; do
+  case ":$PATH:" in
+    *":$d:"*) ;;
+    *) PATH="$d:$PATH" ;;
+  esac
+done
+export PATH
+
 # ── 路径（全部可用环境变量覆盖，无个人硬编码）──
 VD_HOME="${VD_HOME:-$HOME/vd-auto}"
 VD_CONFIG="${VD_CONFIG:-$VD_HOME/config}"

@@ -1,0 +1,184 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# vd-auto —— 离屏虚拟屏自动化的唯一入口
+#
+#   vd-auto run        跑一轮调度（默认 ROUND_SECONDS 秒）
+#   vd-auto check      环境自检（退出码：0 通过 / 1 有 FAIL / 2 前置缺失）
+#   vd-auto status     当前状态（crond、虚拟屏、最近日志）
+#   vd-auto cron on|off  安装/移除定时任务（幂等）
+#   vd-auto -h
+set -u
+
+SELF_DIR="$(cd "$(dirname "$0")" && pwd)"
+VD_HOME="${VD_HOME:-$SELF_DIR}"
+export VD_HOME
+. "$VD_HOME/lib/common.sh"
+. "$VD_HOME/lib/perms.sh"
+load_config
+
+CMD="${1:-run}"
+shift 2>/dev/null || true
+
+case "$CMD" in
+  run)
+    . "$VD_HOME/lib/scheduler.sh"
+    sched_run "$VD_CONFIG/tasks.conf"
+    ;;
+
+  check)
+    FAILS=0
+    SKIPPED_DEEP=0
+    ok()   { printf '  [ OK ] %s\n' "$*"; }
+    bad()  { printf '  [FAIL] %s\n' "$*"; FAILS=$((FAILS + 1)); }
+    warn() { printf '  [WARN] %s\n' "$*"; }
+
+    echo "== 1. 运行环境 =="
+    if is_termux; then ok "Termux 环境"; else warn "看起来不是 Termux（部分检查会失败）"; fi
+    SDK=$(getprop ro.build.version.sdk 2>/dev/null)
+    if [ -n "$SDK" ]; then
+      if [ "$SDK" -ge 30 ] 2>/dev/null; then ok "Android SDK $SDK"
+      else warn "Android SDK $SDK（低于 30，虚拟屏行为可能不同）"; fi
+    else
+      warn "读不到 Android SDK 版本"
+    fi
+    ok "bash $BASH_VERSION"
+
+    echo "== 2. 依赖命令 =="
+    for c in dumpsys input pm cmd sh awk sed; do
+      if have "$c"; then ok "$c"; else bad "$c 缺失"; fi
+    done
+    for c in crontab tesseract; do
+      if have "$c"; then ok "$c"; else warn "$c 未安装（可选）"; fi
+    done
+
+    echo "== 3. rish / Shizuku =="
+    if [ -x "$RISH" ]; then
+      ok "rish 存在：$RISH"
+    else
+      bad "找不到 $RISH → 见 docs/TROUBLESHOOTING.md 第 1 节"
+      SKIPPED_DEEP=1
+    fi
+    if [ "$SKIPPED_DEEP" = "0" ]; then
+      if rish_ok; then
+        ok "rish 可用（uid=2000），Shizuku 已授权 Termux"
+      else
+        bad "rish 无法执行 → 启动 Shizuku 并在弹窗里选「始终允许」"
+        SKIPPED_DEEP=1
+      fi
+    fi
+    if [ "$SKIPPED_DEEP" = "1" ]; then
+      echo "  （Shizuku 不可用，跳过 4/5/6/7 项深层检查）"
+    fi
+
+    echo "== 4. 目标 App =="
+    if [ "$SKIPPED_DEEP" = "0" ]; then
+      TASKS=$(parse_tasks)
+      if [ -z "$TASKS" ]; then
+        warn "任务池为空：$VD_CONFIG/tasks.conf"
+      else
+        printf '%s\n' "$TASKS" | while IFS= read -r line; do
+          p=$(printf '%s' "$line" | cut -d'|' -f1 | tr -d '[:space:]')
+          [ -z "$p" ] && continue
+          if pkg_installed "$p"; then printf '  [ OK ] %s 已安装\n' "$p"
+          else printf '  [WARN] %s 未安装（调度时会自动跳过）\n' "$p"; fi
+        done
+      fi
+    fi
+
+    echo "== 5. 离屏虚拟屏 =="
+    if [ "$SKIPPED_DEEP" = "0" ]; then
+      if [ -f "$DEX" ]; then
+        ok "$DEX 存在"
+        VID=$("$VD_HOME/bin/vd-start.sh" 2>/dev/null | tail -1)
+        case "$VID" in
+          ''|*[!0-9]*) bad "虚拟屏创建失败（看 $VD_TMP/vd_headless.log）" ;;
+          *)
+            ok "虚拟屏创建成功：Display $VID"
+            "$VD_HOME/bin/vd-stop.sh" >/dev/null 2>&1
+            ok "虚拟屏已释放"
+            ;;
+        esac
+      else
+        bad "缺少 $DEX → 重新运行 bootstrap.sh"
+      fi
+    fi
+
+    echo "== 6. 音频控制 =="
+    if [ "$SKIPPED_DEEP" = "0" ]; then
+      TASKS=$(parse_tasks)
+      printf '%s\n' "$TASKS" | while IFS= read -r line; do
+        p=$(printf '%s' "$line" | cut -d'|' -f1 | tr -d '[:space:]')
+        [ -z "$p" ] && continue
+        v=$(R "cmd appops get $p PLAY_AUDIO" | head -1)
+        case "$v" in
+          PLAY_AUDIO:*) printf '   %s => %s\n' "$p" "$v" ;;
+          *) printf '  [WARN] %s appops 读取异常\n' "$p" ;;
+        esac
+      done
+    fi
+
+    echo "== 7. 调度器 =="
+    if pgrep -x crond >/dev/null 2>&1; then ok "crond 运行中 (pid $(pgrep -x crond | head -1))"
+    else warn "crond 未运行（只有要用定时任务时才需要）"; fi
+    if crontab -l 2>/dev/null | grep -q 'vd-auto'; then
+      ok "crontab 已包含 vd-auto 条目"
+    else
+      warn "crontab 未配置 → vd-auto cron on"
+    fi
+
+    echo "== 8. 磁盘与日志 =="
+    df -h "$VD_HOME" 2>/dev/null | tail -1 | awk '{printf "   可用 %s（已用 %s）\n", $4, $5}'
+    [ -f "$VD_LOG" ] && printf '   sched.log: %s 行\n' "$(wc -l < "$VD_LOG")"
+
+    echo
+    if [ "$FAILS" -gt 0 ]; then
+      printf '结果：%s 项 FAIL\n' "$FAILS"
+      exit 1
+    fi
+    echo "结果：全部通过"
+    [ "$SKIPPED_DEEP" = "1" ] && exit 2
+    exit 0
+    ;;
+
+  status)
+    echo "== 虚拟屏 =="
+    if rish_ok; then
+      R "dumpsys display | grep -oE 'mDisplayId=[0-9]+' | sort -n -u" | sed 's/^/  /'
+      R "ps -A | grep -c '[a]pp_process'" | sed 's/^/  app_process 数量: /'
+    else
+      echo "  rish 不可用"
+    fi
+    echo "== crond =="
+    pgrep -x crond >/dev/null 2>&1 && echo "  运行中 (pid $(pgrep -x crond | head -1))" || echo "  未运行"
+    crontab -l 2>/dev/null | sed 's/^/  /'
+    echo "== 最近日志 =="
+    [ -f "$VD_LOG" ] && tail -8 "$VD_LOG" || echo "  无日志"
+    ;;
+
+  cron)
+    ACT="${1:-on}"
+    CRON_BIN=$(command -v crontab || true)
+    [ -n "$CRON_BIN" ] || die "没装 crontab，请先 pkg install cronie"
+    CUR="$($CRON_BIN -l 2>/dev/null | sed '/^# >>> vd-auto >>>$/,/^# <<< vd-auto <<<$/d')"
+    if [ "$ACT" = "on" ]; then
+      LINE="*/5 * * * * /data/data/com.termux/files/usr/bin/bash $VD_HOME/vd-auto run >> $VD_LOGS/cron.log 2>&1"
+      NEW=$(printf '%s\n# >>> vd-auto >>>\n%s\n# <<< vd-auto <<<\n' "$CUR" "$LINE")
+      printf '%s\n' "$NEW" | "$CRON_BIN" -
+      echo "已写入 crontab："
+      "$CRON_BIN" -l | sed 's/^/  /'
+      echo "提示：确认 crond 在跑（sv up crond）"
+    else
+      printf '%s\n' "$CUR" | "$CRON_BIN" -
+      echo "已移除 vd-auto 的 crontab 条目"
+    fi
+    ;;
+
+  -h|--help|help)
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    ;;
+
+  *)
+    echo "未知命令：$CMD" >&2
+    echo "用法：vd-auto {run|check|status|cron on|off}" >&2
+    exit 2
+    ;;
+esac

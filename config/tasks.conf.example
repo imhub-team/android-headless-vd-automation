@@ -1,0 +1,15 @@
+# 任务池：每行一条，字段用 | 分隔
+#
+#   pkg | priority | quota_steps | cooldown_sec | ensure_perms | activity
+#
+#   pkg           应用包名（必须已安装，未安装会被跳过并记日志）
+#   priority      数字越小越优先；相同优先级按「最久未执行」轮转
+#   quota_steps   单轮最多执行多少步动作（滑动），跑满后进入冷却
+#   cooldown_sec  冷却秒数，冷却期间不再被选中
+#   ensure_perms  1 = 切过去之前补齐运行时权限（防止权限弹窗顶到主屏）
+#   activity      可选，留空则自动用 cmd package resolve-activity 解析
+#
+# 以 # 开头的行和空行会被忽略。
+
+com.ss.android.ugc.aweme | 10 | 40 | 120 | 0 |
+tv.danmaku.bili          | 20 | 30 | 180 | 1 |

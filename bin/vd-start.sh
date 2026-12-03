@@ -15,7 +15,7 @@ R "pkill -f com.example.headless.HeadlessVD" >/dev/null 2>&1
 sleep 1
 R "rm -f $VD_TMP/vd_stop.req $VD_TMP/vd_capture.req $VD_TMP/vd_shot.jpg" >/dev/null 2>&1
 
-setsid nohup "$RISH" -c "CLASSPATH=$DEX app_process /system/bin com.example.headless.HeadlessVD --out $VD_TMP/vd_shot.jpg" \
+setsid nohup "$RISH" -c "CLASSPATH=$DEX app_process /system/bin com.example.headless.HeadlessVD --width $VD_WIDTH --height $VD_HEIGHT --dpi $VD_DPI --out $VD_TMP/vd_shot.jpg" \
   > "$LOG" 2>&1 < /dev/null &
 
 vid=""

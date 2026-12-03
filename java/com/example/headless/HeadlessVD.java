@@ -18,12 +18,22 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 
+/**
+ * Headless virtual display, run via app_process (shell uid).
+ *
+ * Defaults are tuned for low power draw on weak devices: 540x960 @ 160dpi.
+ * Override with --width/--height/--dpi.
+ *
+ * Control files (default under /data/local/tmp):
+ *   vd_capture.req   touch -> next frame is written as JPEG, file removed
+ *   vd_stop.req      touch -> display released and process exits
+ */
 public final class HeadlessVD {
 
     private static final String NAME = "headless_vd";
-    private static final int W = 720;
-    private static final int H = 1280;
-    private static final int DPI = 240;
+    private static int W = 540;
+    private static int H = 960;
+    private static int DPI = 160;
     private static final int FLAG_PUBLIC = 1;
     private static final int FLAG_OWN_CONTENT_ONLY = 8;
 
@@ -44,6 +54,12 @@ public final class HeadlessVD {
                 outPath = args[++i];
             } else if ("--req".equals(a) && i + 1 < args.length) {
                 reqPath = args[++i];
+            } else if ("--width".equals(a) && i + 1 < args.length) {
+                W = Integer.parseInt(args[++i]);
+            } else if ("--height".equals(a) && i + 1 < args.length) {
+                H = Integer.parseInt(args[++i]);
+            } else if ("--dpi".equals(a) && i + 1 < args.length) {
+                DPI = Integer.parseInt(args[++i]);
             }
         }
         try {
@@ -52,7 +68,7 @@ public final class HeadlessVD {
             ht.start();
             final Handler h = new Handler(ht.getLooper());
 
-            final ImageReader reader = ImageReader.newInstance(W, H, PixelFormat.RGBA_8888, 2);
+            final ImageReader reader = ImageReader.newInstance(W, H, PixelFormat.RGBA_8888, 1);
             reader.setOnImageAvailableListener(new ImageReader.OnImageAvailableListener() {
                 @Override
                 public void onImageAvailable(ImageReader r) {
@@ -96,7 +112,7 @@ public final class HeadlessVD {
             vd = (VirtualDisplay) m6.invoke(dm, NAME, W, H, DPI, surface, flags);
             int id = -1;
             try { id = vd.getDisplay().getDisplayId(); } catch (Throwable t) { }
-            System.out.println("HEADLESS_VD_READY id=" + id + " out=" + outPath);
+            System.out.println("HEADLESS_VD_READY id=" + id + " size=" + W + "x" + H + " dpi=" + DPI);
             System.out.flush();
 
             Runtime.getRuntime().addShutdownHook(new Thread(new Runnable() {
@@ -110,7 +126,7 @@ public final class HeadlessVD {
             while (true) {
                 if (stop.exists()) { stop.delete(); break; }
                 if (req.exists()) { req.delete(); captureRequested = true; }
-                Thread.sleep(300L);
+                Thread.sleep(500L);   // 空闲时几乎不占 CPU
             }
             try { vd.release(); } catch (Throwable ignored) { }
             System.out.println("HEADLESS_VD_STOPPED");
@@ -151,7 +167,7 @@ public final class HeadlessVD {
         Bitmap bmp = Bitmap.createBitmap(pixels, w, hh, Bitmap.Config.ARGB_8888);
         File tmp = new File(outPath + ".tmp");
         BufferedOutputStream os = new BufferedOutputStream(new FileOutputStream(tmp));
-        try { bmp.compress(Bitmap.CompressFormat.JPEG, 85, os); } finally { os.close(); }
+        try { bmp.compress(Bitmap.CompressFormat.JPEG, 80, os); } finally { os.close(); }
         File dst = new File(outPath);
         if (dst.exists()) dst.delete();
         tmp.renameTo(dst);

@@ -1,8 +1,10 @@
 *.log
 *.jpg
 *.png
+!.gitkeep
 .feishu_webhook
 .comment_state
 shots/
 out/
 dex/
+!prebuilt/headless.dex

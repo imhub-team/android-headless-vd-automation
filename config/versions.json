@@ -1,0 +1,17 @@
+{
+  "current": "1.0.0",
+  "previous": "",
+  "versions": [
+    {
+      "version": "1.0.0",
+      "status": "full",
+      "created_at": "2026-11-25T03:30:00",
+      "gray_started_at": "2026-11-23T03:30:00",
+      "promoted_at": "2026-11-25T03:30:00",
+      "rolled_back_at": "",
+      "gray_machines": ["001"],
+      "previous": "",
+      "note": "基线版本"
+    }
+  ]
+}

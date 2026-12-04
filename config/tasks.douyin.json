@@ -1,0 +1,73 @@
+{
+  "app": "douyin",
+  "display_name": "抖音极速版",
+  "package": "com.ss.android.ugc.aweme.lite",
+  "tasks": [
+    {
+      "id": "dy_sign_in",
+      "name": "签到领金币",
+      "kind": "sign_in",
+      "path": ["首页", "赚钱", "签到"],
+      "expected_coins": 100,
+      "needs_ad": false,
+      "external_risk": false,
+      "enabled": true,
+      "added_at": "2026-11-20"
+    },
+    {
+      "id": "dy_watch_video",
+      "name": "看视频赚钱",
+      "kind": "watch_video",
+      "path": ["首页", "赚钱", "看视频"],
+      "expected_coins": 300,
+      "needs_ad": false,
+      "external_risk": false,
+      "enabled": true,
+      "added_at": "2026-11-20"
+    },
+    {
+      "id": "dy_close_popup",
+      "name": "关闭弹窗",
+      "kind": "close_popup",
+      "path": ["首页", "弹窗", "关闭"],
+      "expected_coins": 0,
+      "needs_ad": false,
+      "external_risk": false,
+      "enabled": true,
+      "added_at": "2026-11-20"
+    },
+    {
+      "id": "dy_open_chest",
+      "name": "开宝箱",
+      "kind": "open_chest",
+      "path": ["首页", "赚钱", "宝箱"],
+      "expected_coins": 200,
+      "needs_ad": false,
+      "external_risk": false,
+      "enabled": true,
+      "added_at": "2026-11-21"
+    },
+    {
+      "id": "dy_rewarded_ad",
+      "name": "看广告得金币",
+      "kind": "rewarded_ad",
+      "path": ["首页", "赚钱", "看广告"],
+      "expected_coins": 1200,
+      "needs_ad": true,
+      "external_risk": true,
+      "enabled": true,
+      "added_at": "2026-11-22"
+    },
+    {
+      "id": "dy_withdraw",
+      "name": "提现",
+      "kind": "withdraw",
+      "path": ["我的", "钱包", "提现"],
+      "expected_coins": 0,
+      "needs_ad": false,
+      "external_risk": false,
+      "enabled": true,
+      "added_at": "2026-11-25"
+    }
+  ]
+}

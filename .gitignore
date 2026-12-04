@@ -1,6 +1,9 @@
 *.log
 *.jpg
 *.png
+__pycache__/
+*.pyc
+.venv/
 .feishu_webhook
 .comment_state
 shots/

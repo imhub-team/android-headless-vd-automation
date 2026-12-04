@@ -1,0 +1,40 @@
+{
+  "note": "本地时间班表（手机系统时区，默认 Asia/Shanghai）；班表只决定何时跑，不授权具体任务。",
+  "shifts": {
+    "mon": [
+      {"name": "morning", "start": "09:00", "end": "11:30", "apps": ["douyin", "kuaishou"], "max_tasks": 8},
+      {"name": "afternoon", "start": "14:00", "end": "17:00", "apps": ["douyin", "kuaishou"], "max_tasks": 8},
+      {"name": "evening", "start": "20:00", "end": "22:30", "apps": ["douyin", "kuaishou"], "max_tasks": 8}
+    ],
+    "tue": [
+      {"name": "morning", "start": "09:00", "end": "11:30", "apps": ["douyin", "kuaishou"], "max_tasks": 8},
+      {"name": "afternoon", "start": "14:00", "end": "17:00", "apps": ["douyin", "kuaishou"], "max_tasks": 8},
+      {"name": "evening", "start": "20:00", "end": "22:30", "apps": ["douyin", "kuaishou"], "max_tasks": 8}
+    ],
+    "wed": [
+      {"name": "morning", "start": "09:00", "end": "11:30", "apps": ["douyin", "kuaishou"], "max_tasks": 8},
+      {"name": "afternoon", "start": "14:00", "end": "17:00", "apps": ["douyin", "kuaishou"], "max_tasks": 8},
+      {"name": "evening", "start": "20:00", "end": "22:30", "apps": ["douyin", "kuaishou"], "max_tasks": 8}
+    ],
+    "thu": [
+      {"name": "morning", "start": "09:00", "end": "11:30", "apps": ["douyin", "kuaishou"], "max_tasks": 8},
+      {"name": "afternoon", "start": "14:00", "end": "17:00", "apps": ["douyin", "kuaishou"], "max_tasks": 8},
+      {"name": "evening", "start": "20:00", "end": "22:30", "apps": ["douyin", "kuaishou"], "max_tasks": 8}
+    ],
+    "fri": [
+      {"name": "morning", "start": "09:00", "end": "11:30", "apps": ["douyin", "kuaishou"], "max_tasks": 8},
+      {"name": "afternoon", "start": "14:00", "end": "17:00", "apps": ["douyin", "kuaishou"], "max_tasks": 8},
+      {"name": "evening", "start": "20:00", "end": "23:00", "apps": ["douyin", "kuaishou"], "max_tasks": 8}
+    ],
+    "sat": [
+      {"name": "morning", "start": "09:30", "end": "11:30", "apps": ["douyin", "kuaishou"], "max_tasks": 6},
+      {"name": "afternoon", "start": "14:00", "end": "17:00", "apps": ["douyin", "kuaishou"], "max_tasks": 6},
+      {"name": "evening", "start": "20:00", "end": "23:00", "apps": ["douyin", "kuaishou"], "max_tasks": 6}
+    ],
+    "sun": [
+      {"name": "morning", "start": "09:30", "end": "11:30", "apps": ["douyin", "kuaishou"], "max_tasks": 6},
+      {"name": "afternoon", "start": "14:00", "end": "17:00", "apps": ["douyin", "kuaishou"], "max_tasks": 6},
+      {"name": "evening", "start": "20:00", "end": "22:30", "apps": ["douyin", "kuaishou"], "max_tasks": 6}
+    ]
+  }
+}

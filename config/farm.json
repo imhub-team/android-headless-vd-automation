@@ -1,0 +1,46 @@
+{
+  "farm": {
+    "probe_machine": "000",
+    "production_machines": 100,
+    "display_size": "540x960"
+  },
+  "tiers": {
+    "full": {
+      "max_temp_c": 38.0,
+      "max_mem_pct": 78.0,
+      "max_lag_ms": 250.0
+    },
+    "safe": {
+      "max_temp_c": 43.0,
+      "max_mem_pct": 90.0,
+      "max_lag_ms": 800.0
+    },
+    "pause_cooldown_sec": 120,
+    "pause_max_resume_checks": 8
+  },
+  "probe": {
+    "zero_revenue_days": 3,
+    "gray_machines": 1,
+    "gray_days": 2
+  },
+  "version": {
+    "night_window_start": "03:00",
+    "night_window_end": "04:00",
+    "gray_min_hours": 24.0,
+    "gray_max_hours": 48.0,
+    "monitor_hours": 24.0,
+    "revenue_drop_pct": 20.0,
+    "max_screen_jumps": 0,
+    "max_lag_ms": 800.0
+  },
+  "withdraw": {
+    "mode": "remind_only",
+    "daily_small_amount_max": 1.0,
+    "min_remind_amount": 0.3,
+    "risk_signals": ["face", "sms", "risk_control", "captcha"]
+  },
+  "report": {
+    "feishu_webhook_env": "FARM_FEISHU_WEBHOOK",
+    "title": "真机农场日报"
+  }
+}

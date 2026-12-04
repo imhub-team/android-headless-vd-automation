@@ -1,0 +1,73 @@
+{
+  "app": "kuaishou",
+  "display_name": "快手极速版",
+  "package": "com.kuaishou.nebula",
+  "tasks": [
+    {
+      "id": "ks_sign_in",
+      "name": "每日签到",
+      "kind": "sign_in",
+      "path": ["首页", "赚钱", "签到"],
+      "expected_coins": 80,
+      "needs_ad": false,
+      "external_risk": false,
+      "enabled": true,
+      "added_at": "2026-11-20"
+    },
+    {
+      "id": "ks_watch_video",
+      "name": "看视频得金币",
+      "kind": "watch_video",
+      "path": ["首页", "赚钱", "看视频"],
+      "expected_coins": 260,
+      "needs_ad": false,
+      "external_risk": false,
+      "enabled": true,
+      "added_at": "2026-11-20"
+    },
+    {
+      "id": "ks_close_popup",
+      "name": "关闭弹窗",
+      "kind": "close_popup",
+      "path": ["首页", "弹窗", "关闭"],
+      "expected_coins": 0,
+      "needs_ad": false,
+      "external_risk": false,
+      "enabled": true,
+      "added_at": "2026-11-20"
+    },
+    {
+      "id": "ks_open_chest",
+      "name": "开宝箱",
+      "kind": "open_chest",
+      "path": ["首页", "赚钱", "宝箱"],
+      "expected_coins": 150,
+      "needs_ad": false,
+      "external_risk": false,
+      "enabled": true,
+      "added_at": "2026-11-21"
+    },
+    {
+      "id": "ks_rewarded_ad",
+      "name": "看广告领金币",
+      "kind": "rewarded_ad",
+      "path": ["首页", "赚钱", "看广告"],
+      "expected_coins": 900,
+      "needs_ad": true,
+      "external_risk": true,
+      "enabled": true,
+      "added_at": "2026-11-22"
+    },
+    {
+      "id": "ks_withdraw",
+      "name": "提现",
+      "kind": "withdraw",
+      "path": ["我的", "钱包", "提现"],
+      "expected_coins": 0,
+      "needs_ad": false,
+      "external_risk": false,
+      "enabled": true,
+      "added_at": "2026-11-25"
+    }
+  ]
+}

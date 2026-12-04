@@ -1,0 +1,160 @@
+{
+  "douyin": {
+    "display_name": "抖音极速版",
+    "package": "com.ss.android.ugc.aweme.lite",
+    "source": "offline_fixture:config/probe_catalog.json（骨架自测样例，不代表真机结论）",
+    "entries": [
+      {
+        "task_name": "看视频赚钱",
+        "entry_path": ["首页", "赚钱", "看视频"],
+        "expected_coins": 300,
+        "needs_ad": false,
+        "external_risk": false,
+        "kind": "watch_video",
+        "days_zero_revenue": 0,
+        "is_new_task": false,
+        "is_new_app": false,
+        "risk_notes": ""
+      },
+      {
+        "task_name": "签到领金币",
+        "entry_path": ["首页", "赚钱", "签到"],
+        "expected_coins": 100,
+        "needs_ad": false,
+        "external_risk": false,
+        "kind": "sign_in",
+        "days_zero_revenue": 0,
+        "is_new_task": false,
+        "is_new_app": false,
+        "risk_notes": ""
+      },
+      {
+        "task_name": "老任务·开宝箱",
+        "entry_path": ["首页", "赚钱", "宝箱"],
+        "expected_coins": 120,
+        "needs_ad": false,
+        "external_risk": false,
+        "kind": "open_chest",
+        "days_zero_revenue": 3,
+        "is_new_task": false,
+        "is_new_app": false,
+        "risk_notes": ""
+      },
+      {
+        "task_name": "看广告翻倍",
+        "entry_path": ["首页", "赚钱", "看广告翻倍"],
+        "expected_coins": 1200,
+        "needs_ad": true,
+        "external_risk": true,
+        "kind": "rewarded_ad",
+        "days_zero_revenue": 0,
+        "is_new_task": false,
+        "is_new_app": false,
+        "risk_notes": "广告落地页可能拉起应用商店或浏览器，需人工确认"
+      },
+      {
+        "task_name": "新任务·睡前打卡",
+        "entry_path": ["首页", "赚钱", "睡前打卡"],
+        "expected_coins": 90,
+        "needs_ad": false,
+        "external_risk": false,
+        "kind": "sign_in",
+        "days_zero_revenue": 0,
+        "is_new_task": true,
+        "is_new_app": false,
+        "risk_notes": ""
+      },
+      {
+        "task_name": "番茄短剧",
+        "entry_path": ["首页", "推荐", "番茄短剧"],
+        "expected_coins": 0,
+        "needs_ad": false,
+        "external_risk": false,
+        "kind": "watch_video",
+        "days_zero_revenue": 0,
+        "is_new_task": false,
+        "is_new_app": true,
+        "risk_notes": "新 App，只产出候选，绝不自动接入"
+      }
+    ]
+  },
+  "kuaishou": {
+    "display_name": "快手极速版",
+    "package": "com.kuaishou.nebula",
+    "source": "offline_fixture:config/probe_catalog.json（骨架自测样例，不代表真机结论）",
+    "entries": [
+      {
+        "task_name": "看视频得金币",
+        "entry_path": ["首页", "赚钱", "看视频"],
+        "expected_coins": 260,
+        "needs_ad": false,
+        "external_risk": false,
+        "kind": "watch_video",
+        "days_zero_revenue": 0,
+        "is_new_task": false,
+        "is_new_app": false,
+        "risk_notes": ""
+      },
+      {
+        "task_name": "每日签到",
+        "entry_path": ["首页", "赚钱", "签到"],
+        "expected_coins": 80,
+        "needs_ad": false,
+        "external_risk": false,
+        "kind": "sign_in",
+        "days_zero_revenue": 0,
+        "is_new_task": false,
+        "is_new_app": false,
+        "risk_notes": ""
+      },
+      {
+        "task_name": "老任务·开宝箱",
+        "entry_path": ["首页", "赚钱", "宝箱"],
+        "expected_coins": 100,
+        "needs_ad": false,
+        "external_risk": false,
+        "kind": "open_chest",
+        "days_zero_revenue": 4,
+        "is_new_task": false,
+        "is_new_app": false,
+        "risk_notes": ""
+      },
+      {
+        "task_name": "新任务·早餐打卡",
+        "entry_path": ["首页", "赚钱", "早餐打卡"],
+        "expected_coins": 70,
+        "needs_ad": false,
+        "external_risk": false,
+        "kind": "sign_in",
+        "days_zero_revenue": 0,
+        "is_new_task": true,
+        "is_new_app": false,
+        "risk_notes": ""
+      },
+      {
+        "task_name": "广告任务·下载得金币",
+        "entry_path": ["首页", "赚钱", "下载得金币"],
+        "expected_coins": 1500,
+        "needs_ad": true,
+        "external_risk": true,
+        "kind": "rewarded_ad",
+        "days_zero_revenue": 0,
+        "is_new_task": false,
+        "is_new_app": false,
+        "risk_notes": "可能拉起应用商店下载，必须人工拍板"
+      },
+      {
+        "task_name": "河马剧场",
+        "entry_path": ["首页", "推荐", "河马剧场"],
+        "expected_coins": 0,
+        "needs_ad": false,
+        "external_risk": false,
+        "kind": "watch_video",
+        "days_zero_revenue": 0,
+        "is_new_task": false,
+        "is_new_app": true,
+        "risk_notes": "新 App，只产出候选，绝不自动接入"
+      }
+    ]
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "note": "示例假数据，仅用于骨架自测与演示，不代表任何真实机器收益。",
+  "date": "2026-12-04",
+  "generated_at": "2026-12-04T23:50:00",
+  "fleet": {
+    "production": 100,
+    "online": 96,
+    "probe": "000",
+    "online_probe": true
+  },
+  "revenue": {
+    "total_cny": 12.34,
+    "yesterday_cny": 11.80,
+    "by_app": {
+      "抖音极速版": 7.2,
+      "快手极速版": 5.14
+    }
+  },
+  "tiers": {
+    "full": 80,
+    "safe": 14,
+    "pause": 2
+  },
+  "probe": {
+    "apps": [
+      {"name": "抖音极速版", "candidates": 3, "auto_retired": 1},
+      {"name": "快手极速版", "candidates": 3, "auto_retired": 1}
+    ],
+    "candidates": 6,
+    "gray": 1,
+    "auto_retired": 2
+  },
+  "version": {
+    "current": "1.0.1",
+    "previous": "1.0.0",
+    "gray": "1.0.1",
+    "gray_machines": ["001"],
+    "monitor": "24h 监控中"
+  },
+  "events": {
+    "need_human": 2,
+    "blocked_external_intent": 3,
+    "skipped_unknown_ui": 5,
+    "rejected_not_in_whitelist": 1,
+    "tier_pause": 4
+  },
+  "alerts": [
+    "007 抖音极速版：出现人脸验证，已暂停该 App，等待人工处理",
+    "023 快手极速版：疑似掉登录，已暂停该 App，等待人工处理"
+  ]
+}

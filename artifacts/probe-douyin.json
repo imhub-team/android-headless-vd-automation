@@ -1,0 +1,171 @@
+{
+  "app": "douyin",
+  "display_name": "抖音极速版",
+  "package": "com.ss.android.ugc.aweme.lite",
+  "probe_machine": "000",
+  "generated_at": "2026-12-04T10:00:00",
+  "source": "offline_fixture:config/probe_catalog.json（骨架自测样例，不代表真机结论）",
+  "entries": [
+    {
+      "task_name": "看视频赚钱",
+      "entry_path": [
+        "首页",
+        "赚钱",
+        "看视频"
+      ],
+      "expected_coins": 300,
+      "needs_ad": false,
+      "external_risk": false,
+      "kind": "watch_video",
+      "days_zero_revenue": 0,
+      "is_new_task": false,
+      "is_new_app": false,
+      "risk_notes": "",
+      "action": "keep",
+      "conclusion": "保留",
+      "reasons": [
+        "在产任务，收益与风险均正常"
+      ]
+    },
+    {
+      "task_name": "签到领金币",
+      "entry_path": [
+        "首页",
+        "赚钱",
+        "签到"
+      ],
+      "expected_coins": 100,
+      "needs_ad": false,
+      "external_risk": false,
+      "kind": "sign_in",
+      "days_zero_revenue": 0,
+      "is_new_task": false,
+      "is_new_app": false,
+      "risk_notes": "",
+      "action": "keep",
+      "conclusion": "保留",
+      "reasons": [
+        "在产任务，收益与风险均正常"
+      ]
+    },
+    {
+      "task_name": "老任务·开宝箱",
+      "entry_path": [
+        "首页",
+        "赚钱",
+        "宝箱"
+      ],
+      "expected_coins": 120,
+      "needs_ad": false,
+      "external_risk": false,
+      "kind": "open_chest",
+      "days_zero_revenue": 3,
+      "is_new_task": false,
+      "is_new_app": false,
+      "risk_notes": "",
+      "action": "auto_retire",
+      "conclusion": "自动摘除",
+      "reasons": [
+        "老任务连续 3 天 0 收益（阈值 3 天）"
+      ]
+    },
+    {
+      "task_name": "看广告翻倍",
+      "entry_path": [
+        "首页",
+        "赚钱",
+        "看广告翻倍"
+      ],
+      "expected_coins": 1200,
+      "needs_ad": true,
+      "external_risk": true,
+      "kind": "rewarded_ad",
+      "days_zero_revenue": 0,
+      "is_new_task": false,
+      "is_new_app": false,
+      "risk_notes": "广告落地页可能拉起应用商店或浏览器，需人工确认",
+      "action": "candidate_risk",
+      "conclusion": "候选·待人工拍板",
+      "reasons": [
+        "需要看激励广告",
+        "存在拉起外部 App / 浏览器 / 下载的风险",
+        "广告落地页可能拉起应用商店或浏览器，需人工确认",
+        "只产出候选 + 风险说明，人工拍板"
+      ]
+    },
+    {
+      "task_name": "新任务·睡前打卡",
+      "entry_path": [
+        "首页",
+        "赚钱",
+        "睡前打卡"
+      ],
+      "expected_coins": 90,
+      "needs_ad": false,
+      "external_risk": false,
+      "kind": "sign_in",
+      "days_zero_revenue": 0,
+      "is_new_task": true,
+      "is_new_app": false,
+      "risk_notes": "",
+      "action": "candidate_gray",
+      "conclusion": "候选·灰度",
+      "reasons": [
+        "新增轻任务，先 1 台灰度 1~2 天"
+      ]
+    },
+    {
+      "task_name": "番茄短剧",
+      "entry_path": [
+        "首页",
+        "推荐",
+        "番茄短剧"
+      ],
+      "expected_coins": 0,
+      "needs_ad": false,
+      "external_risk": false,
+      "kind": "watch_video",
+      "days_zero_revenue": 0,
+      "is_new_task": false,
+      "is_new_app": true,
+      "risk_notes": "新 App，只产出候选，绝不自动接入",
+      "action": "candidate_new_app",
+      "conclusion": "候选·新 App（不自动接入）",
+      "reasons": [
+        "新 App，只产出候选，绝不自动接入",
+        "新 App 只产出候选，绝不自动接入"
+      ]
+    }
+  ],
+  "summary": {
+    "keep": 2,
+    "auto_retire": 1,
+    "candidate_gray": 1,
+    "candidate_new_app": 1,
+    "candidate_risk": 1,
+    "total": 6
+  },
+  "proposal": {
+    "auto_retire": [
+      "老任务·开宝箱"
+    ],
+    "candidates": [
+      {
+        "task_name": "看广告翻倍",
+        "action": "candidate_risk",
+        "conclusion": "候选·待人工拍板"
+      },
+      {
+        "task_name": "新任务·睡前打卡",
+        "action": "candidate_gray",
+        "conclusion": "候选·灰度"
+      },
+      {
+        "task_name": "番茄短剧",
+        "action": "candidate_new_app",
+        "conclusion": "候选·新 App（不自动接入）"
+      }
+    ],
+    "note": "候选不会自动接入白名单；新 App 与带风险项必须人工拍板。"
+  }
+}

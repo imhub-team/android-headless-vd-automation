@@ -8,8 +8,9 @@ import unittest
 from pathlib import Path
 
 from farm import cli
+from farm.whitelist import Whitelist
 
-from .helpers import REPO_ROOT
+from .helpers import DOUYIN_WHITELIST, REPO_ROOT
 
 REPORT_INPUT = REPO_ROOT / "examples" / "daily_input.json"
 
@@ -61,6 +62,40 @@ class CliArtifactsTest(unittest.TestCase):
             self.assertIn("需否广告", text)
             self.assertIn("外跳风险", text)
             self.assertIn("结论", text)
+
+    def test_probe_cli_auto_retires_into_whitelist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            whitelist_path = Path(tmp) / "tasks.douyin.json"
+            whitelist_path.write_text(
+                DOUYIN_WHITELIST.read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            code = run_cli(
+                [
+                    "probe",
+                    "--app",
+                    "douyin",
+                    "--out-dir",
+                    tmp,
+                    "--whitelist",
+                    str(whitelist_path),
+                    "--apply-auto-retire",
+                    "--now",
+                    "2026-12-04T10:00:00",
+                ]
+            )
+            self.assertEqual(code, 0)
+            reloaded = Whitelist.load(whitelist_path)
+            decision = reloaded.authorize("dy_open_chest")
+            self.assertFalse(decision.allowed)
+            self.assertEqual(decision.reason, "retired")
+            data = json.loads(
+                (Path(tmp) / "probe-douyin.json").read_text(encoding="utf-8")
+            )
+            self.assertEqual(
+                [item["task_id"] for item in data["auto_retire_applied"]],
+                ["dy_open_chest"],
+            )
 
     def test_report_cli_generates_daily_markdown(self):
         with tempfile.TemporaryDirectory() as tmp:

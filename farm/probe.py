@@ -1,7 +1,7 @@
 """探路者（探路机 000）工具链。
 
 职责：把一次"按路径打开极速版 → 扫任务入口"的观察结果，按业务规则分成四类：
-1. 老任务连续 N 天 0 收益 → ``auto_retire``（只建议摘除，不自动改白名单）；
+1. 老任务连续 N 天 0 收益 → ``auto_retire``（自动从白名单摘除并落盘）；
 2. 新增轻任务（刷视频 / 签到 / 开宝箱）→ ``candidate_gray``（1 台灰度 1~2 天）；
 3. 新 App → ``candidate_new_app``（只产出候选，绝不自动接入）；
 4. 带广告 / 跳转 / 下载风险 → ``candidate_risk``（候选 + 风险说明，人工拍板）。
@@ -20,6 +20,7 @@ from typing import Any, Iterable, Protocol
 
 from .config import Config
 from .tiers import LIGHT_KINDS
+from .whitelist import TaskEntry, Whitelist
 
 PROBE_MACHINE = "000"
 
@@ -50,6 +51,7 @@ class ProbeObservation:
     is_new_task: bool = False
     is_new_app: bool = False
     risk_notes: str = ""
+    task_id: str = ""
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> "ProbeObservation":
@@ -71,6 +73,7 @@ class ProbeObservation:
             is_new_task=bool(raw.get("is_new_task", False)),
             is_new_app=bool(raw.get("is_new_app", False)),
             risk_notes=str(raw.get("risk_notes", "")).strip(),
+            task_id=str(raw.get("task_id", raw.get("id", ""))).strip(),
         )
 
 
@@ -92,6 +95,12 @@ class ProbeReport:
     generated_at: str
     source: str
     entries: list[dict[str, Any]] = field(default_factory=list)
+    # 本次探路已执行的自动摘除（task_id/name/reason），以及未能匹配白名单的条目。
+    auto_retire_applied: list[dict[str, Any]] = field(default_factory=list)
+    auto_retire_unmatched: list[dict[str, Any]] = field(default_factory=list)
+    gray_machines: int = 1
+    gray_days: int = 2
+    gray_target: str = "001"
 
     @property
     def summary(self) -> dict[str, int]:
@@ -109,7 +118,7 @@ class ProbeReport:
 
     @property
     def proposal(self) -> dict[str, Any]:
-        """给人工审阅的变更建议；绝不自动写回白名单。"""
+        """分流后的变更计划：摘除可自动执行，候选绝不自动接入。"""
         return {
             "auto_retire": [
                 entry["task_name"]
@@ -125,7 +134,19 @@ class ProbeReport:
                 for entry in self.entries
                 if entry["action"].startswith("candidate_")
             ],
-            "note": "候选不会自动接入白名单；新 App 与带风险项必须人工拍板。",
+            "gray_plan": [
+                {
+                    "task_name": entry["task_name"],
+                    "action": entry["action"],
+                    "machines": self.gray_machines,
+                    "days": self.gray_days,
+                    "target_machine": self.gray_target,
+                    "status": "pending_gray",
+                }
+                for entry in self.entries
+                if entry["action"] == ACTION_CANDIDATE_GRAY
+            ],
+            "note": "auto_retire 会在提供白名单时自动摘除；候选不会自动接入，新 App 与带风险项必须人工拍板。",
         }
 
     def to_dict(self) -> dict[str, Any]:
@@ -139,6 +160,8 @@ class ProbeReport:
             "entries": list(self.entries),
             "summary": self.summary,
             "proposal": self.proposal,
+            "auto_retire_applied": list(self.auto_retire_applied),
+            "auto_retire_unmatched": list(self.auto_retire_unmatched),
         }
 
     def to_markdown(self) -> str:
@@ -151,8 +174,14 @@ class ProbeReport:
             f"- 生成时间：{self.generated_at}",
             f"- 数据来源：{self.source}",
             "",
-            "> 本清单由工具生成，只产出保留/摘除建议与候选，不会自动修改白名单。",
-            "> 新 App 一律不自动接入；带广告、外跳、下载风险的条目必须人工拍板。",
+            "> 本清单由工具生成；连续 N 天 0 收益的 auto_retire 条目在提供白名单时会自动摘除。",
+            "> 候选不会自动接入白名单；新 App 与带广告、外跳、下载风险的条目必须人工拍板。",
+        ]
+        if self.source.startswith("offline_fixture"):
+            lines.append(
+                "> 离线夹具的自动摘除只写入本次自测的临时白名单副本，不回写仓库配置。"
+            )
+        lines += [
             "",
             "| 任务名 | 入口路径 | 预期金币 | 需否广告 | 外跳风险 | 结论 |",
             "|---|---|---:|---|---|---|",
@@ -194,12 +223,36 @@ class ProbeReport:
             lines.append(f"- **{entry['task_name']}**：{note}（依据：{reasons}）")
         lines += [
             "",
-            "## 白名单变更建议（待人工确认）",
+            "## 灰度计划",
+            "",
+        ]
+        gray_plan = self.proposal["gray_plan"]
+        if gray_plan:
+            for plan in gray_plan:
+                lines.append(
+                    f"- **{plan['task_name']}**：先 {plan['machines']} 台"
+                    f"（{plan['target_machine']}）灰度 {plan['days']} 天，通过后才全量"
+                )
+        else:
+            lines.append("- 无")
+
+        lines += [
+            "",
+            "## 白名单变更",
             "",
         ]
         retire = self.proposal["auto_retire"]
         candidates = self.proposal["candidates"]
-        lines.append(f"- 建议摘除：{'、'.join(retire) if retire else '无'}")
+        if self.auto_retire_applied:
+            applied = "、".join(item["task_name"] for item in self.auto_retire_applied)
+            lines.append(f"- 已自动摘除：{applied}")
+        elif retire:
+            lines.append(f"- 待执行自动摘除：{'、'.join(retire)}")
+        else:
+            lines.append("- 自动摘除：无")
+        if self.auto_retire_unmatched:
+            unmatched = "、".join(item["task_name"] for item in self.auto_retire_unmatched)
+            lines.append(f"- 未能匹配白名单（未改动）：{unmatched}")
         if candidates:
             for candidate in candidates:
                 lines.append(
@@ -273,6 +326,7 @@ class ProbeRunner:
         *,
         source: str,
         generated_at: datetime | None = None,
+        whitelist: Whitelist | None = None,
     ) -> ProbeReport:
         stamp = (generated_at or datetime.now()).isoformat(timespec="seconds")
         entries: list[dict[str, Any]] = []
@@ -280,6 +334,7 @@ class ProbeRunner:
             verdict = self.classify(obs)
             entries.append(
                 {
+                    "task_id": obs.task_id,
                     "task_name": obs.task_name,
                     "entry_path": list(obs.entry_path),
                     "expected_coins": obs.expected_coins,
@@ -295,14 +350,78 @@ class ProbeRunner:
                     "reasons": list(verdict.reasons),
                 }
             )
-        return ProbeReport(
+        report = ProbeReport(
             app=app,
             display_name=display_name,
             package=package,
             generated_at=stamp,
             source=source,
             entries=entries,
+            gray_machines=int(self.cfg.get("probe.gray_machines", 1)),
+            gray_days=int(self.cfg.get("probe.gray_days", 2)),
+            gray_target=str(self.cfg.get("probe.gray_target_machine", "001")),
         )
+        if whitelist is not None:
+            self.apply_auto_retire(report, whitelist)
+        return report
+
+    @staticmethod
+    def _find_task(whitelist: Whitelist, entry: dict[str, Any]) -> TaskEntry | None:
+        """把探路条目映射回白名单任务；优先 task_id，其次入口路径，最后任务名。"""
+        task_id = str(entry.get("task_id", "")).strip()
+        if task_id:
+            task = whitelist.get(task_id)
+            if task is not None:
+                return task
+        path = tuple(str(part) for part in entry.get("entry_path", []))
+        if path:
+            for task in whitelist.tasks(include_inactive=True):
+                if task.path == path:
+                    return task
+        name = str(entry.get("task_name", "")).strip()
+        for task in whitelist.tasks(include_inactive=True):
+            if task.name == name:
+                return task
+        return None
+
+    def apply_auto_retire(
+        self,
+        report: ProbeReport,
+        whitelist: Whitelist,
+    ) -> list[dict[str, Any]]:
+        """把 ``auto_retire`` 条目从白名单摘除（只改内存；落盘由 CLI 负责）。
+
+        只有探路判定为老任务连续 N 天 0 收益的条目会走这里；
+        候选（含新 App、带风险项）永远不会被加入白名单。
+        """
+        applied: list[dict[str, Any]] = []
+        unmatched: list[dict[str, Any]] = []
+        for entry in report.entries:
+            if entry["action"] != ACTION_AUTO_RETIRE:
+                continue
+            task = self._find_task(whitelist, entry)
+            if task is None:
+                unmatched.append(
+                    {
+                        "task_id": entry.get("task_id", ""),
+                        "task_name": entry["task_name"],
+                        "reason": "not_found_in_whitelist",
+                    }
+                )
+                continue
+            if not task.retired_reason:
+                reason = "auto_retire: " + "；".join(entry.get("reasons", []))
+                whitelist.retire(task.id, reason)
+            applied.append(
+                {
+                    "task_id": task.id,
+                    "task_name": task.name,
+                    "reason": task.retired_reason,
+                }
+            )
+        report.auto_retire_applied = applied
+        report.auto_retire_unmatched = unmatched
+        return applied
 
     def run_on_device(
         self,
@@ -312,8 +431,16 @@ class ProbeRunner:
         package: str,
         *,
         generated_at: datetime | None = None,
+        whitelist: Whitelist | None = None,
     ) -> ProbeReport:
         """从真机适配层拿到观察结果后走同一套分类与渲染。"""
+        # 真机适配层可以选配 open_app；不实现也兼容（由 scan_entries 负责按路径打开并扫描）。
+        opener = getattr(device, "open_app", None)
+        if callable(opener):
+            try:
+                opener(app, package)
+            except TypeError:
+                opener(app)
         observations = device.scan_entries(app, package)
         return self.run(
             app=app,
@@ -322,6 +449,7 @@ class ProbeRunner:
             observations=observations,
             source="device",
             generated_at=generated_at,
+            whitelist=whitelist,
         )
 
 
@@ -338,6 +466,7 @@ def build_report_from_catalog(
     cfg: Config,
     *,
     generated_at: datetime | None = None,
+    whitelist: Whitelist | None = None,
 ) -> ProbeReport:
     if app not in catalog:
         raise KeyError(f"夹具中没有 App: {app}")
@@ -351,4 +480,5 @@ def build_report_from_catalog(
         observations=observations,
         source=source,
         generated_at=generated_at,
+        whitelist=whitelist,
     )

@@ -165,13 +165,23 @@ class Whitelist:
         return WhitelistDecision(True, "ok", task)
 
     def retire(self, task_id: str, reason: str) -> TaskEntry:
-        """把任务标记为摘除（仅内存操作；落盘由调用方决定）。"""
+        """把任务标记为摘除（内存操作；需要落盘时调用 ``save``）。"""
         task = self._tasks.get(task_id)
         if task is None:
             raise WhitelistError(f"任务不在白名单，无法摘除: {task_id}")
         task.retired_reason = reason
         task.enabled = False
         return task
+
+    def save(self, path: str | Path) -> Path:
+        """把当前白名单写回 JSON；只允许调用方在明确授权后使用。"""
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(
+            json.dumps(self.to_dict(), ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return target
 
     def to_dict(self) -> dict[str, Any]:
         return {

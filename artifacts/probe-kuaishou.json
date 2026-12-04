@@ -7,6 +7,7 @@
   "source": "offline_fixture:config/probe_catalog.json（骨架自测样例，不代表真机结论）",
   "entries": [
     {
+      "task_id": "ks_watch_video",
       "task_name": "看视频得金币",
       "entry_path": [
         "首页",
@@ -28,6 +29,7 @@
       ]
     },
     {
+      "task_id": "ks_sign_in",
       "task_name": "每日签到",
       "entry_path": [
         "首页",
@@ -49,6 +51,7 @@
       ]
     },
     {
+      "task_id": "ks_open_chest",
       "task_name": "老任务·开宝箱",
       "entry_path": [
         "首页",
@@ -70,6 +73,7 @@
       ]
     },
     {
+      "task_id": "",
       "task_name": "新任务·早餐打卡",
       "entry_path": [
         "首页",
@@ -91,6 +95,7 @@
       ]
     },
     {
+      "task_id": "",
       "task_name": "广告任务·下载得金币",
       "entry_path": [
         "首页",
@@ -115,6 +120,7 @@
       ]
     },
     {
+      "task_id": "",
       "task_name": "河马剧场",
       "entry_path": [
         "首页",
@@ -166,6 +172,24 @@
         "conclusion": "候选·新 App（不自动接入）"
       }
     ],
-    "note": "候选不会自动接入白名单；新 App 与带风险项必须人工拍板。"
-  }
+    "gray_plan": [
+      {
+        "task_name": "新任务·早餐打卡",
+        "action": "candidate_gray",
+        "machines": 1,
+        "days": 2,
+        "target_machine": "001",
+        "status": "pending_gray"
+      }
+    ],
+    "note": "auto_retire 会在提供白名单时自动摘除；候选不会自动接入，新 App 与带风险项必须人工拍板。"
+  },
+  "auto_retire_applied": [
+    {
+      "task_id": "ks_open_chest",
+      "task_name": "开宝箱",
+      "reason": "auto_retire: 老任务连续 4 天 0 收益（阈值 3 天）"
+    }
+  ],
+  "auto_retire_unmatched": []
 }

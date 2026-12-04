@@ -8,14 +8,25 @@ export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONDONTWRITEBYTECODE=1
 
 START="$(date +%s)"
+TMP_WHITELISTS="$(mktemp -d)"
+trap 'rm -rf "$TMP_WHITELISTS"' EXIT
+
 echo "==> [1/4] 单元测试（不接真机、不联网）"
 python3 -m unittest discover -s tests -t . -v
 
 echo "==> [2/4] 全仓库断言：无付费识别 API / 云端识别凭据"
 python3 scripts/check_no_paid_api.py
 
-echo "==> [3/4] 生成探路清单（探路机 000）"
-python3 -m farm.cli probe --app all --now "2026-12-04T10:00:00" --out-dir artifacts
+echo "==> [3/4] 生成探路清单（探路机 000，临时白名单验证自动摘除）"
+for app in douyin kuaishou; do
+  cp "config/tasks.$app.json" "$TMP_WHITELISTS/tasks.$app.json"
+  python3 -m farm.cli probe \
+    --app "$app" \
+    --whitelist "$TMP_WHITELISTS/tasks.$app.json" \
+    --apply-auto-retire \
+    --now "2026-12-04T10:00:00" \
+    --out-dir artifacts
+done
 
 echo "==> [4/4] 生成日报"
 python3 -m farm.cli report \
@@ -48,10 +59,12 @@ for app in ("douyin", "kuaishou"):
     for entry in data["entries"]:
         missing = required - set(entry)
         assert not missing, f"{app} 缺少字段: {missing}"
+    assert data["auto_retire_applied"], f"{app} 未执行 auto_retire"
     md = md_path.read_text(encoding="utf-8")
     for column in ("任务名", "入口路径", "预期金币", "需否广告", "外跳风险", "结论"):
         assert column in md, f"{md_path} 缺少列: {column}"
-    print(f"    {json_path}: {data['summary']['total']} 条，字段齐全")
+    assert "已自动摘除" in md, f"{md_path} 未体现自动摘除"
+    print(f"    {json_path}: {data['summary']['total']} 条，字段齐全，自动摘除已落盘")
 
 report = root / "daily-report-20261204.md"
 assert report.exists(), report

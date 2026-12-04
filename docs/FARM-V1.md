@@ -76,13 +76,16 @@ artifacts/                     # 自测生成的 md/json
 
 | 条件 | 结论 |
 |---|---|
-| 老任务连续 N 天 0 收益 | `auto_retire`，只写建议，不自动改白名单 |
+| 老任务连续 N 天 0 收益 | `auto_retire`，自动从白名单摘除并落盘 |
 | 新增轻任务（刷视频/签到/开宝箱/关弹窗） | `candidate_gray`，先 1 台灰度 1~2 天 |
 | 新 App | `candidate_new_app`，只产出候选，**绝不自动接入** |
 | 需广告 / 外跳 / 下载风险 | `candidate_risk` + 风险说明，人工拍板 |
 
 优先级：新 App → 老任务 0 收益 → 广告/外跳风险 → 新轻任务灰度 → 保留。
 `N` 由 `probe.zero_revenue_days` 配置，默认 3。
+真机探路使用 `python3 -m farm.cli probe --app douyin --apply-auto-retire` 时，
+命中的老任务会由 `Whitelist.retire` 标记并写回 `config/tasks.douyin.json`；
+候选任务只出现在报告的 `gray_plan` 中，绝不会被自动加入白名单。
 
 ### 4.4 版本
 

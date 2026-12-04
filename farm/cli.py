@@ -65,14 +65,47 @@ def cmd_probe(args: argparse.Namespace) -> int:
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     now = _parse_now(args.now)
+    if args.apply_auto_retire and args.app == "all" and args.whitelist:
+        print(
+            "[probe] --whitelist 只能配合单个 --app 使用；多 App 时请用各自默认白名单",
+            file=sys.stderr,
+        )
+        return 1
     failures = 0
     for app in apps:
         try:
-            report = build_report_from_catalog(catalog, app, cfg, generated_at=now)
+            whitelist_path = (
+                Path(args.whitelist)
+                if args.whitelist
+                else REPO_ROOT / "config" / f"tasks.{app}.json"
+            )
+            whitelist = Whitelist.load(whitelist_path) if args.apply_auto_retire else None
+            if whitelist is not None and whitelist.app != app:
+                print(
+                    f"[probe] 白名单 app={whitelist.app!r} 与 --app={app!r} 不匹配",
+                    file=sys.stderr,
+                )
+                return 1
+            report = build_report_from_catalog(
+                catalog,
+                app,
+                cfg,
+                generated_at=now,
+                whitelist=whitelist,
+            )
         except KeyError as exc:
             print(f"[probe] 跳过未知 App: {exc}", file=sys.stderr)
             failures += 1
             continue
+        if whitelist is not None:
+            whitelist.save(whitelist_path)
+            retired = "、".join(item["task_name"] for item in report.auto_retire_applied)
+            print(f"[probe] 自动摘除: {retired or '无'} -> {whitelist_path}")
+            if report.auto_retire_unmatched:
+                names = "、".join(
+                    item["task_name"] for item in report.auto_retire_unmatched
+                )
+                print(f"[probe] 警告: 未匹配白名单未改动: {names}", file=sys.stderr)
         md_path = out_dir / f"probe-{app}.md"
         json_path = out_dir / f"probe-{app}.json"
         md_path.write_text(report.to_markdown(), encoding="utf-8")
@@ -205,6 +238,16 @@ def build_parser() -> argparse.ArgumentParser:
     probe.add_argument("--catalog", default=str(CATALOG_PATH))
     probe.add_argument("--out-dir", default=str(ARTIFACTS_DIR))
     probe.add_argument("--now", default=None)
+    probe.add_argument(
+        "--apply-auto-retire",
+        action="store_true",
+        help="把 auto_retire 条目真正从白名单摘除并落盘（真机探路用）",
+    )
+    probe.add_argument(
+        "--whitelist",
+        default=None,
+        help="配合 --apply-auto-retire 使用的单个白名单文件",
+    )
     probe.set_defaults(func=cmd_probe)
 
     report = sub.add_parser("report", help="生成日报")

@@ -42,6 +42,7 @@ DEFAULTS: dict[str, Any] = {
         # 新轻任务先灰度 1 台，观察 1~2 天
         "gray_machines": 1,
         "gray_days": 2,
+        "gray_target_machine": "001",
     },
     "version": {
         "night_window_start": "03:00",

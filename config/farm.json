@@ -21,7 +21,8 @@
   "probe": {
     "zero_revenue_days": 3,
     "gray_machines": 1,
-    "gray_days": 2
+    "gray_days": 2,
+    "gray_target_machine": "001"
   },
   "version": {
     "night_window_start": "03:00",

@@ -171,8 +171,11 @@ cd /root/android-headless-vd-automation
 # 按健康采样判档（full / safe / pause）
 python3 -m farm.cli tier --temp 39 --mem 72
 
-# 生成探路清单（md + json）
+# 生成探路清单（md + json；离线夹具，不改白名单）
 python3 -m farm.cli probe --app all
+
+# 真机探路：连续 N 天 0 收益的老任务自动从白名单摘除并落盘
+python3 -m farm.cli probe --app douyin --apply-auto-retire
 
 # 生成日报（默认示例假数据；加 --push 才推飞书）
 python3 -m farm.cli report --date 2026-12-04

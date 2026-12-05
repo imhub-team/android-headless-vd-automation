@@ -31,6 +31,9 @@ farm/
 ├── schedule.py    # 每周班表（星期 / 时段 / App / 单班上限）
 ├── device.py      # TaskDevice 协议 + SimulatedDevice + Clock
 ├── probe.py       # 探路四类分流 + md/json 渲染
+├── humanize.py    # 拟人行为引擎（节奏/几何/限速/作息/风控/日志/dry-run）
+├── humanize_device.py # 拟人触摸门面 + adb/rish 触摸适配
+├── touch_policy.py # 全仓库固定节奏/固定坐标断言
 ├── executor.py    # 班次执行、逐步校验、pause 暂停/续跑、提现接线
 ├── withdraw.py    # 只攒提醒 / 每日小额自动；风控即停
 ├── versioning.py  # SemVer、夜间窗口、灰度、监控、自动回滚
@@ -118,8 +121,10 @@ class TaskDevice(Protocol):
     def resume_secondary(self) -> None: ...
 ```
 
-真机适配层把 `inspect` 接到现有 VirtualDisplay 抓帧 + 本地 Tesseract，
-`perform` 接到 `input -d <displayId>`。**禁止**在该层调用任何云端识别服务。
+真机适配层把 `inspect` 接到现有 VirtualDisplay 抓帧 + 本地 Tesseract；
+`perform` 里的每一次滑动/点击必须经 `farm.humanize_device.HumanizedTouch`
+（或 shell 里的 `farm.cli humanize --next`），**禁止**直接拼
+`input -d <displayId> swipe/tap` 或写死 `sleep(3)`。**禁止**在该层调用任何云端识别服务。
 
 ## 6. 自测矩阵
 
@@ -133,6 +138,13 @@ class TaskDevice(Protocol):
 6. 提现两种模式 + 风控停止。
 7. 日报含「探路与版本」行。
 8. 全仓库无付费识别 API / 云端凭据。
+9. 拟人引擎：间隔对数正态（非均匀）、滑动距离 30%~80%、速度 300~900 px/s、
+   1~2 帧缓动、长停顿 20~40 条一次、回看 5%、60 秒 ≤6 次、日上限 240 分钟、
+   45 分钟分段休息、09:00–23:00 作息、每周随机休 1 天。
+10. 风控：命中即降速 1/4 + 日上限减半；同任务连续 2 次停 2 小时；
+    连续 3 次写 `RISK_HALT` 并当天停跑，不自动恢复。
+11. 每动作 JSONL 字段齐全 + 日汇总（动作数/每分钟/间隔中位数/停顿/风控次数）。
+12. dry-run 1 小时：触摸 ≤360、间隔中位数 5~15s、至少 1 次长停顿、60 秒窗口 ≤6。
 
 ## 7. 运行与回滚
 
@@ -142,3 +154,17 @@ class TaskDevice(Protocol):
 
 发布方式：自测全绿后推送 `main`。本次不部署到 100 台生产环境，也不改动任何线上服务；
 回滚只需 revert 对应 commit。
+
+## 8. 拟人化操作引擎（防风控）
+
+完整说明见 [`docs/HUMANIZE.md`](HUMANIZE.md)。一句话：
+
+- 所有触摸节奏/几何/停顿/限速/作息/风控降速集中到 `farm/humanize.py`，
+  业务代码只问「下一步动作 + 等多久」。
+- 配置全部在 `config/farm.json` 的 `humanize` 节，改参数不改代码。
+- 每次动作写 `artifacts/humanize/actions.jsonl`；`humanize --dry-run 3600`
+  用虚拟时钟跑 1 小时并输出 DoD 断言。
+- `scripts/auto_pool.sh` / `auto_dual.sh` / `auto_douyin_vd.sh` 的触摸已改为
+  调用 `farm.cli humanize --next`；找不到引擎会报错并拒绝固定节奏触摸。
+- 回滚：`git revert <commit>`；运行时回滚为恢复旧脚本并删除
+  `~/.farm-humanize.json`（下一次从新状态开始）。

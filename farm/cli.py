@@ -19,6 +19,15 @@ from .config import Config, ConfigError, REPO_ROOT
 from .device import SimulatedDevice
 from .events import EventLog
 from .executor import Executor, MachineIdError
+from .humanize import (
+    ActionLogger,
+    HumanizeConfig,
+    HumanizeEngine,
+    HumanizeError,
+    dry_run,
+    summarize_jsonl,
+    summary_markdown,
+)
 from .probe import build_report_from_catalog, load_catalog
 from .report import (
     ReportError,
@@ -209,12 +218,111 @@ def cmd_version(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_humanize(args: argparse.Namespace) -> int:
+    """拟人引擎：dry-run / 产出下一步动作 / 记录风控。"""
+    cfg = _load_cfg(args)
+    hcfg = HumanizeConfig.from_config(cfg)
+    state_path = Path(args.state) if args.state else ARTIFACTS_DIR / "humanize" / "state.json"
+    jsonl_path = Path(args.jsonl) if args.jsonl else ARTIFACTS_DIR / "humanize" / "actions.jsonl"
+    out_dir = Path(args.out_dir)
+
+    modes = [
+        args.dry_run is not None,
+        bool(args.next),
+        args.risk is not None,
+        args.summary is not None,
+        bool(args.status),
+    ]
+    if sum(modes) != 1:
+        raise SystemExit(
+            "humanize 需要且只能指定一种模式：--dry-run / --next / --risk / --summary / --status"
+        )
+
+    if args.dry_run is not None:
+        result = dry_run(
+            args.dry_run,
+            hcfg,
+            seed=args.seed,
+            start=_parse_now(args.now) if args.now else None,
+        )
+        out_dir.mkdir(parents=True, exist_ok=True)
+        json_path = out_dir / f"dry-run-{args.dry_run}s.json"
+        md_path = out_dir / f"dry-run-{args.dry_run}s.md"
+        json_path.write_text(
+            json.dumps(result.to_dict(), ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        md_path.write_text(result.to_markdown(), encoding="utf-8")
+        print(result.to_markdown())
+        print(f"[humanize] dry-run: {json_path}")
+        print(f"[humanize] dry-run: {md_path}")
+        return 0 if result.ok else 1
+
+    if args.summary is not None:
+        summary = summarize_jsonl(args.summary, day=args.day)
+        print(json.dumps(summary, ensure_ascii=False, indent=2))
+        if args.out:
+            target = Path(args.out)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(summary_markdown(summary), encoding="utf-8")
+            print(f"[humanize] summary: {target}")
+        return 0
+
+    logger = ActionLogger(jsonl_path)
+    engine = HumanizeEngine.load_state(hcfg, state_path, logger=logger)
+    now = _parse_now(args.now)
+
+    if args.status:
+        print(json.dumps(engine.status(), ensure_ascii=False, indent=2))
+        return 0
+
+    if args.risk is not None:
+        outcome = engine.note_risk(
+            now,
+            args.risk,
+            task_id=args.task_id,
+            page=args.page,
+            coins_before=args.coins_before,
+            coins_after=args.coins_after,
+        )
+        engine.save_state(state_path)
+        print(json.dumps(outcome.to_dict(), ensure_ascii=False, indent=2))
+        return 0
+
+    action = engine.next_swipe(
+        now,
+        page=args.page,
+        task_id=args.task_id,
+        screen_height=args.screen_height,
+        screen_width=args.screen_width,
+        coins_before=args.coins_before,
+        coins_after=args.coins_after,
+    )
+    engine.save_state(state_path)
+    if args.format == "json":
+        print(json.dumps(action.to_dict(), ensure_ascii=False, indent=2))
+        return 0
+
+    if action.kind == "risk_halt":
+        print(f"HALT {action.reason or 'RISK_HALT'}")
+    command = action.command(display=args.display)
+    if command:
+        prefix = "TAP" if action.kind == "tap" else "SWIPE"
+        print(f"{prefix} {command}")
+    print(f"WAIT {action.wait_s:.3f}")
+    print(f"REASON {action.kind}")
+    return 0
+
+
 def cmd_plan(args: argparse.Namespace) -> int:
     cfg = _load_cfg(args)
     whitelist_path = REPO_ROOT / "config" / f"tasks.{args.app}.json"
     whitelist = Whitelist.load(whitelist_path)
     schedule = Schedule.load(args.schedule)
     device = SimulatedDevice()
+    humanizer = (
+        HumanizeEngine(HumanizeConfig.from_config(cfg)) if args.humanize else None
+    )
     executor = Executor(
         whitelist,
         schedule,
@@ -222,6 +330,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
         device,
         events=EventLog(),
         balances={whitelist.app: args.balance},
+        humanizer=humanizer,
     )
     result = executor.run_shift(args.machine, _parse_now(args.now))
     print(json.dumps(result.to_dict(), ensure_ascii=False, indent=2))
@@ -282,12 +391,49 @@ def build_parser() -> argparse.ArgumentParser:
     version.add_argument("--dry-run", action="store_true")
     version.set_defaults(func=cmd_version)
 
+    humanize = sub.add_parser(
+        "humanize", help="拟人引擎：dry-run / 下一步动作 / 风控 / 日汇总"
+    )
+    humanize.add_argument(
+        "--dry-run",
+        nargs="?",
+        const=3600,
+        type=int,
+        default=None,
+        help="虚拟时钟模拟 N 秒（默认 3600），不 sleep、不碰真机",
+    )
+    humanize.add_argument("--next", action="store_true", help="产出下一步动作")
+    humanize.add_argument("--risk", default=None, help="记录一次风控文案")
+    humanize.add_argument("--summary", default=None, help="汇总指定 jsonl")
+    humanize.add_argument("--day", default=None, help="只汇总某天（YYYY-MM-DD）")
+    humanize.add_argument("--status", action="store_true", help="打印引擎状态")
+    humanize.add_argument("--state", default=None, help="状态文件路径")
+    humanize.add_argument("--jsonl", default=None, help="动作日志 jsonl 路径")
+    humanize.add_argument("--out-dir", default=str(ARTIFACTS_DIR / "humanize"))
+    humanize.add_argument("--out", default=None, help="--summary 的 markdown 输出")
+    humanize.add_argument("--seed", type=int, default=None)
+    humanize.add_argument("--now", default=None)
+    humanize.add_argument("--display", type=int, default=None)
+    humanize.add_argument("--screen-height", type=int, default=None)
+    humanize.add_argument("--screen-width", type=int, default=None)
+    humanize.add_argument("--page", default="feed")
+    humanize.add_argument("--task-id", default="")
+    humanize.add_argument("--coins-before", type=float, default=None)
+    humanize.add_argument("--coins-after", type=float, default=None)
+    humanize.add_argument("--format", choices=["shell", "json"], default="shell")
+    humanize.set_defaults(func=cmd_humanize)
+
     plan = sub.add_parser("plan", help="用模拟设备跑一次班次（不接真机）")
     plan.add_argument("--machine", default="001")
     plan.add_argument("--app", default="douyin")
     plan.add_argument("--schedule", default=str(SCHEDULE_PATH))
     plan.add_argument("--balance", type=float, default=0.0)
     plan.add_argument("--now", default=None)
+    plan.add_argument(
+        "--humanize",
+        action="store_true",
+        help="用拟人引擎随机打散任务并接入风控自适应",
+    )
     plan.set_defaults(func=cmd_plan)
 
     return parser
@@ -303,6 +449,7 @@ def main(argv: list[str] | None = None) -> int:
         WhitelistError,
         VersionError,
         MachineIdError,
+        HumanizeError,
         ReportError,
         ValueError,
         OSError,

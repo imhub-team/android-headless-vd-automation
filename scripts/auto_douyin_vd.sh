@@ -9,17 +9,55 @@ CFG=$H/.feishu_webhook
 PKG=com.ss.android.ugc.aweme
 ACT=$PKG/.splash.SplashActivity
 CYCLES=${1:-33}
-GAPMIN=${2:-4}
-GAPMAX=${3:-9}
+# 兼容旧调用：第 2/3 个参数（GAPMIN/GAPMAX）已废弃，节奏由拟人引擎统一控制。
 POLL=${POLL:-30}
 MAX_WAIT=${MAX_WAIT:-600}
 CHECK_EVERY=${CHECK_EVERY:-5}
 VDLOG=/data/local/tmp/hlvd.log
+FARM_ROOT=${FARM_ROOT:-$H/android-headless-vd-automation}
+HUMANIZE_STATE=${HUMANIZE_STATE:-$H/.farm-humanize.json}
+HUMANIZE_JSONL=${HUMANIZE_JSONL:-$H/shots/humanize-actions.jsonl}
+SCREEN_H=${SCREEN_H:-1610}
+HUMANIZE_MAX_WAIT=${HUMANIZE_MAX_WAIT:-120}
 
 mkdir -p "$SHOTS"
 ts() { date '+%Y-%m-%d %H:%M:%S'; }
 say() { echo "[$(ts)] $*" >> "$LOG"; }
 R() { "$RISH" -c "$1" 2>&1; }
+
+# 所有触摸必须走拟人引擎 CLI：先按引擎给的时间等待，再执行引擎给的 input 命令。
+humanize_next() {
+  local page="${1:-feed}" display="${2:-0}" out rc cmd wait
+  if [ ! -f "$FARM_ROOT/farm/cli.py" ]; then
+    say "HUMANIZE-ERROR: engine missing at $FARM_ROOT; 拒绝固定节奏触摸"
+    return 2
+  fi
+  out=$(cd "$FARM_ROOT" && PYTHONPATH="$FARM_ROOT" python3 -m farm.cli humanize \
+      --next --state "$HUMANIZE_STATE" --jsonl "$HUMANIZE_JSONL" \
+      --screen-height "$SCREEN_H" --page "$page" --display "$display" --format shell 2>&1)
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    say "HUMANIZE-ERROR: $out"
+    return 3
+  fi
+  case "$out" in
+    *"HALT "*) say "RISK-HALT: $out"; return 4 ;;
+  esac
+  cmd=$(printf '%s\n' "$out" | sed -n 's/^\(SWIPE\|TAP\) //p')
+  wait=$(printf '%s\n' "$out" | sed -n 's/^WAIT //p')
+  wait=${wait:-10}
+  if awk "BEGIN{exit !($wait > $HUMANIZE_MAX_WAIT)}"; then
+    say "HUMANIZE: wait ${wait}s 超过上限 -> ${HUMANIZE_MAX_WAIT}s（保持健康检查）"
+    wait="$HUMANIZE_MAX_WAIT"
+  fi
+  say "HUMANIZE: wait=${wait}s cmd=${cmd:-<rest>}"
+  sleep "$wait"
+  if [ -n "$cmd" ]; then
+    R "$cmd" >/dev/null 2>&1 || { say "HUMANIZE-ERROR: input failed"; return 5; }
+  fi
+  HUMANIZE_WAIT="$wait"
+}
+
 audio_state() { bash "$H/main_audio.sh" 2>/dev/null | tail -1; }
 
 send_feishu() {
@@ -80,7 +118,7 @@ start_douyin() {
   sleep 10
 }
 
-say "===== douyin-hvd start (cycles=$CYCLES) ====="
+say "===== douyin-hvd start (cycles=$CYCLES, humanize=on) ====="
 
 if command -v flock >/dev/null 2>&1; then
   exec 2015>"$H/.douyin.lock"
@@ -130,6 +168,9 @@ if [ -z "$VID" ]; then
   exit 3
 fi
 say "VD=Display $VID (headless, no overlay)"
+PHYS=$(R "wm size" 2>/dev/null | sed -n 's/.*Physical size: [0-9]*x\([0-9]*\).*/\1/p' | head -1)
+[ -n "$PHYS" ] && SCREEN_H="$PHYS"
+say "HUMANIZE: on screen_h=$SCREEN_H state=$HUMANIZE_STATE"
 
 R "am force-stop $PKG" >/dev/null
 sleep 1
@@ -176,10 +217,7 @@ while [ $i -lt "$CYCLES" ]; do
       shot "$SHOTS/dy_$(date +%Y%m%d_%H%M%S).jpg"
     fi
   fi
-  X=$((300 + RANDOM % 160)); Y1=$((1080 + RANDOM % 140)); Y2=$((240 + RANDOM % 160)); D=$((110 + RANDOM % 110))
-  R "input -d $VID swipe $X $Y1 $X $Y2 $D" >/dev/null
-  S=$((GAPMIN + RANDOM % (GAPMAX - GAPMIN + 1)))
-  sleep "$S"
+  humanize_next "feed" "$VID" || { say "HUMANIZE-HALT: stop loop"; break; }
   i=$((i+1))
   if [ $((i % 15)) -eq 0 ]; then shot "$SHOTS/dy_$(date +%Y%m%d_%H%M%S).jpg"; fi
 done

@@ -11,13 +11,19 @@ START="$(date +%s)"
 TMP_WHITELISTS="$(mktemp -d)"
 trap 'rm -rf "$TMP_WHITELISTS"' EXIT
 
-echo "==> [1/4] 单元测试（不接真机、不联网）"
+echo "==> [1/6] 单元测试（不接真机、不联网）"
 python3 -m unittest discover -s tests -t . -v
 
-echo "==> [2/4] 全仓库断言：无付费识别 API / 云端识别凭据"
+echo "==> [2/6] 全仓库断言：无付费识别 API / 云端识别凭据"
 python3 scripts/check_no_paid_api.py
 
-echo "==> [3/4] 生成探路清单（探路机 000，临时白名单验证自动摘除）"
+echo "==> [3/6] 全仓库断言：触摸必须走拟人引擎"
+python3 scripts/check_no_hardcoded_touch.py
+
+echo "==> [4/6] 拟人引擎 dry-run 1 小时（虚拟时钟）"
+python3 -m farm.cli humanize --dry-run 3600 --seed 20261205 --out-dir artifacts/humanize
+
+echo "==> [5/6] 生成探路清单（探路机 000，临时白名单验证自动摘除）"
 for app in douyin kuaishou; do
   cp "config/tasks.$app.json" "$TMP_WHITELISTS/tasks.$app.json"
   python3 -m farm.cli probe \
@@ -28,7 +34,7 @@ for app in douyin kuaishou; do
     --out-dir artifacts
 done
 
-echo "==> [4/4] 生成日报"
+echo "==> [6/6] 生成日报"
 python3 -m farm.cli report \
   --date "2026-12-04" \
   --now "2026-12-04T23:50:00" \
@@ -37,7 +43,31 @@ python3 -m farm.cli report \
 python3 - <<'PY'
 import json
 import pathlib
-import sys
+
+dry_path = pathlib.Path("artifacts/humanize/dry-run-3600s.json")
+assert dry_path.exists(), dry_path
+dry = json.loads(dry_path.read_text(encoding="utf-8"))
+summary = dry["summary"]
+assert dry["ok"], dry["invariants"]
+assert summary["touches"] <= 360, summary
+assert summary["median_interval_s"] is not None, summary
+assert 5.0 <= summary["median_interval_s"] <= 15.0, summary
+assert summary["long_pause_count"] >= 1, summary
+assert summary["max_touches_per_60s"] <= 6, summary
+assert dry["config"]["swipe_interval_s"] == [5.0, 15.0], dry["config"]
+print(
+    "    dry-run: touches={touches} median={median}s long_pause={pause} max60={max60}".format(
+        touches=summary["touches"],
+        median=summary["median_interval_s"],
+        pause=summary["long_pause_count"],
+        max60=summary["max_touches_per_60s"],
+    )
+)
+PY
+
+python3 - <<'PY'
+import json
+import pathlib
 
 root = pathlib.Path("artifacts")
 required = {

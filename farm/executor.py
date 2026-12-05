@@ -23,6 +23,8 @@ from .events import (
     EventLog,
     NEED_HUMAN,
     REJECTED_NOT_IN_WHITELIST,
+    RISK_HALT,
+    RISK_HIT,
     SKIPPED_APP_PAUSED,
     SKIPPED_TIER_RESTRICTED,
     SKIPPED_UNKNOWN_UI,
@@ -35,6 +37,7 @@ from .events import (
     WITHDRAW_DONE,
     WITHDRAW_REMIND,
 )
+from .humanize import HumanizeEngine
 from .schedule import Schedule, Shift
 from .tiers import HealthSample, Tier, TierDecision, allowed_kinds, decide_tier
 from .whitelist import TaskEntry, Whitelist, WhitelistDecision
@@ -96,6 +99,7 @@ class Executor:
         clock: Clock | None = None,
         health_provider: Callable[[], HealthSample] | None = None,
         balances: dict[str, float] | None = None,
+        humanizer: HumanizeEngine | None = None,
     ):
         self.whitelist = whitelist
         self.schedule = schedule
@@ -105,6 +109,7 @@ class Executor:
         self.clock = clock or SystemClock()
         self.health_provider = health_provider or (lambda: HealthSample(30.0, 50.0, 10.0))
         self.balances = dict(balances or {})
+        self.humanizer = humanizer
         self._paused_apps: set[str] = set()
         self._opened_apps: list[str] = []
         self._withdraw_day_total: dict[str, float] = {}
@@ -144,6 +149,11 @@ class Executor:
 
         tasks = self._plan_tasks(shift)
         for task in tasks:
+            if self.humanizer is not None and not self.humanizer.task_available(
+                task.id, self.clock.now()
+            ):
+                result.skipped.append({"task_id": task.id, "reason": "risk_task_cooldown"})
+                continue
             if task.app in self._paused_apps:
                 result.skipped.append({"task_id": task.id, "reason": "app_paused"})
                 self.events.emit(
@@ -196,6 +206,35 @@ class Executor:
             self._ensure_app_open(task.app)
             screen = self.device.inspect(task.app)
 
+            risk_matched = False
+            if self.humanizer is not None:
+                risk = self.humanizer.observe_screen(
+                    self.clock.now(), screen, task_id=task.id
+                )
+                risk_matched = risk.matched
+                if risk.matched:
+                    self.events.emit(
+                        self.clock.now(),
+                        machine_id,
+                        RISK_HIT,
+                        app=task.app,
+                        task_id=task.id,
+                        signals=list(risk.signals),
+                        global_streak=risk.global_streak,
+                    )
+                if risk.halted:
+                    self.events.emit(
+                        self.clock.now(),
+                        machine_id,
+                        RISK_HALT,
+                        app=task.app,
+                        task_id=task.id,
+                        signals=list(risk.signals),
+                        reason="consecutive_risk_hits",
+                    )
+                    result.note = "risk_halt"
+                    break
+
             if screen.needs_human:
                 self._pause_app(machine_id, task.app, screen)
                 result.skipped.append(
@@ -213,6 +252,10 @@ class Executor:
                     target=screen.external_intent or screen.label,
                 )
                 result.skipped.append({"task_id": task.id, "reason": "blocked_external_intent"})
+                continue
+
+            if risk_matched:
+                result.skipped.append({"task_id": task.id, "reason": "risk_hit"})
                 continue
 
             if screen.kind is not ScreenKind.RECOGNIZED:
@@ -234,6 +277,8 @@ class Executor:
             if step.ok:
                 result.executed.append(task.id)
                 result.coins += step.coins
+                if self.humanizer is not None:
+                    self.humanizer.note_success(task.id)
             else:
                 result.skipped.append({"task_id": task.id, "reason": f"failed:{step.message}"})
 
@@ -249,6 +294,9 @@ class Executor:
         tasks = self.whitelist.active_tasks()
         if shift.apps:
             tasks = [task for task in tasks if task.app in shift.apps]
+        if self.humanizer is not None:
+            # 每轮随机打散，不再固定"广告→直播→宝箱"；同时剔除风控冷却任务。
+            tasks = self.humanizer.order_tasks(tasks, self.clock.now())
         if shift.max_tasks is not None:
             tasks = tasks[: shift.max_tasks]
         return tasks

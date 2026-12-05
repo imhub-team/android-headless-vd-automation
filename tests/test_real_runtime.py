@@ -158,10 +158,9 @@ class RuntimeTest(unittest.TestCase):
             )
             runtime.tap(100, 100)
             action = runtime.tap(100, 100)
-            self.assertEqual(action.kind, "long_pause")
-            self.assertEqual(len(commands), 1)
-            runtime.tap(100, 100)
+            self.assertEqual(action.kind, "tap")
             self.assertEqual(len(commands), 2)
+            self.assertTrue(any(value >= 1.0 for value in sleeps))
 
     def test_segment_rest_sleeps_then_resumes(self):
         with tempfile.TemporaryDirectory() as raw:

@@ -173,15 +173,17 @@ class HumanizeRuntime:
 
     def _run(self, builder: Callable[[datetime], Action]) -> Action:
         """执行一个动作；分段休息睡满后重试，其它阻塞动作直接停跑。"""
-        for _ in range(3):
+        for _ in range(4):
             action = builder(self._now())
-            if action.kind == "segment_rest":
+            if action.kind in {"segment_rest", "long_pause"}:
+                # 休息/走神不是触摸动作：睡满后重试原本要做的 tap/swipe，
+                # 不能把业务那次点击吞掉。
                 self._save()
                 self.sleep(max(0.0, action.wait_s))
                 continue
             if action.kind in {"risk_halt", "weekly_rest", "off_hours", "daily_cap"}:
                 self._blocked(action)
-            if action.kind not in {"tap", "swipe_up", "swipe_down", "long_pause", "watch"}:
+            if action.kind not in {"tap", "swipe_up", "swipe_down", "watch"}:
                 self._save()
                 raise HumanizeError(f"引擎返回未知动作: {action.kind}")
             if action.wait_s > 0:
@@ -196,7 +198,7 @@ class HumanizeRuntime:
             self.last_action = action
             return action
         self._save()
-        raise HumanizeHalt("segment_rest: 连续 3 次休息仍未恢复，停跑")
+        raise HumanizeHalt("segment_rest/long_pause: 连续 4 次休息仍未恢复，停跑")
 
     # ------------------------------------------------------------------ 对外
     def tap(

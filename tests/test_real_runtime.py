@@ -142,6 +142,27 @@ class RuntimeTest(unittest.TestCase):
             self.assertLessEqual(action.params["speed_px_s"], 900.0)
             self.assertIn("swipe", commands[0])
 
+    def test_long_pause_applies_to_taps(self):
+        with tempfile.TemporaryDirectory() as raw:
+            tmp = Path(raw)
+            commands: list[str] = []
+            sleeps: list[float] = []
+            runtime = _runtime(
+                tmp,
+                commands,
+                sleeps,
+                long_pause_every_min=1,
+                long_pause_every_max=1,
+                long_pause_min_s=1.0,
+                long_pause_max_s=2.0,
+            )
+            runtime.tap(100, 100)
+            action = runtime.tap(100, 100)
+            self.assertEqual(action.kind, "long_pause")
+            self.assertEqual(len(commands), 1)
+            runtime.tap(100, 100)
+            self.assertEqual(len(commands), 2)
+
     def test_segment_rest_sleeps_then_resumes(self):
         with tempfile.TemporaryDirectory() as raw:
             tmp = Path(raw)

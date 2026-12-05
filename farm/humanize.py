@@ -1033,6 +1033,19 @@ class HumanizeEngine:
         block = self._blocking_action(now)
         if block is not None:
             return block
+        if self.state.pause_due:
+            wait = self._sample_long_pause()
+            self.state.pause_due = False
+            self.state.actions_since_pause = 0
+            self.state.next_pause_at = self._next_pause_threshold()
+            action = Action(
+                "long_pause",
+                wait,
+                params={"seconds": round(wait, 3)},
+                reason="walkabout",
+            )
+            self._log_action(now, action, page=page, task_id=task_id)
+            return action
         direction = "up" if int(y2) < int(y1) else "down"
         wait = self._rate_limited_wait(now, self.sample_interval())
         params = self._make_swipe(
@@ -1113,6 +1126,19 @@ class HumanizeEngine:
         block = self._blocking_action(now)
         if block is not None:
             return block
+        if self.state.pause_due:
+            wait = self._sample_long_pause()
+            self.state.pause_due = False
+            self.state.actions_since_pause = 0
+            self.state.next_pause_at = self._next_pause_threshold()
+            action = Action(
+                "long_pause",
+                wait,
+                params={"seconds": round(wait, 3)},
+                reason="walkabout",
+            )
+            self._log_action(now, action, page=page, task_id=task_id)
+            return action
         height = max(2, int(screen_height or self.cfg.screen_height_px))
         width = max(2, int(screen_width or self.cfg.screen_width_px))
         px = max(1, min(width - 2, int(x)))

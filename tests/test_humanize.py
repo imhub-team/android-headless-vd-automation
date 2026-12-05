@@ -70,6 +70,7 @@ def run_swipes(engine: HumanizeEngine, count: int, start: datetime) -> list:
 class ConfigTest(unittest.TestCase):
     def test_repo_config_contains_defaults(self):
         cfg = HumanizeConfig.from_config(Config.load(REPO_ROOT / "config" / "farm.json"))
+        self.assertTrue(cfg.enabled)
         self.assertEqual(cfg.swipe_interval_min_s, 5.0)
         self.assertEqual(cfg.swipe_interval_max_s, 15.0)
         self.assertEqual(cfg.rate_limit_max_touches, 6)

@@ -71,6 +71,10 @@ farm/humanize.py      HumanizeEngine → Action(kind, params, wait_s, touch)
 > `60/6=10s`，避免"5 秒连点 6 次、再歇 35 秒"的机器式爆发。因此稳态下
 > 间隔中位数落在 10 秒附近，仍满足 5~15 秒的验收范围。
 
+`HumanizeRuntime.drag(y1, y2)` 用于任务中心这类需要精确滚动距离的页面：
+起止 y 由页面布局给出（可能小于屏幕高度 30%），但 x、速度、时长、缓动、
+间隔、60 秒限速、长停顿仍全部由引擎决定。它和 `next_tap` 一样计入触摸历史。
+
 ## 5. 风控自适应
 
 `HumanizeEngine.note_risk()` / `Executor.observe_screen()` 识别：

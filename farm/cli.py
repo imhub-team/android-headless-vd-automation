@@ -29,6 +29,7 @@ from .humanize import (
     summary_markdown,
 )
 from .probe import build_report_from_catalog, load_catalog
+from .real_runtime import resolve_enabled
 from .report import (
     ReportError,
     build_daily_report,
@@ -238,6 +239,15 @@ def cmd_humanize(args: argparse.Namespace) -> int:
             "humanize 需要且只能指定一种模式：--dry-run / --next / --risk / --summary / --status"
         )
 
+    enabled = resolve_enabled(cfg, getattr(args, "humanize_enabled", None))
+    if not enabled and args.dry_run is None:
+        print(
+            "[humanize] disabled: humanize.enabled=false / FARM_HUMANIZE_ENABLED=0；"
+            "拒绝产出触摸节奏（不会回退到固定 sleep）",
+            file=sys.stderr,
+        )
+        return 2
+
     if args.dry_run is not None:
         result = dry_run(
             args.dry_run,
@@ -421,6 +431,19 @@ def build_parser() -> argparse.ArgumentParser:
     humanize.add_argument("--coins-before", type=float, default=None)
     humanize.add_argument("--coins-after", type=float, default=None)
     humanize.add_argument("--format", choices=["shell", "json"], default="shell")
+    humanize.add_argument(
+        "--humanize",
+        dest="humanize_enabled",
+        action="store_true",
+        default=None,
+        help="强制启用拟人引擎（覆盖 humanize.enabled）",
+    )
+    humanize.add_argument(
+        "--no-humanize",
+        dest="humanize_enabled",
+        action="store_false",
+        help="关闭拟人引擎：--next/--risk/--status 直接失败，禁止固定节奏兜底",
+    )
     humanize.set_defaults(func=cmd_humanize)
 
     plan = sub.add_parser("plan", help="用模拟设备跑一次班次（不接真机）")

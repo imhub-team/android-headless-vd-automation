@@ -65,6 +65,8 @@ DEFAULTS: dict[str, Any] = {
     },
     "humanize": {
         # 拟人化操作引擎；所有行为参数都在这里，改配置不改代码。
+        # 总开关：false 时真机脚本拒绝启动，禁止静默退回固定节奏。
+        "enabled": True,
         "seed": 20261205,
         "swipe_interval_min_s": 5.0,
         "swipe_interval_max_s": 15.0,

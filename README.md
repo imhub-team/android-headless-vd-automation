@@ -216,11 +216,14 @@ PRD 第七节的落地：所有滑动/点击/停留由 `farm/humanize.py` 统一
 - 09:00–23:00、单日 240 分钟、45 分钟一段、段间休息 10~15 分钟、每周随机休 1 天；
 - 命中「设备异常 / 金币已领完 / 验证码 / 人脸 / 滑块」：间隔 ×4、日上限减半；
   同任务连续 2 次停 2 小时；连续 3 次写 `RISK_HALT` 当天停跑，不自动恢复；
-- 每动作写 `artifacts/humanize/actions.jsonl`，并输出日汇总。
+- 每动作写 `artifacts/humanize/actions.jsonl`，并输出日汇总；
+- `humanize.enabled` 默认 true；命令行 `--no-humanize` / 环境变量
+  `FARM_HUMANIZE_ENABLED=0` 可覆盖。关闭后真机脚本直接停跑，不退回固定节奏。
 
 完整参数、日志字段、真机接入和 dry-run 统计见
-[`docs/HUMANIZE.md`](docs/HUMANIZE.md)。旧 shell 调度器的触摸也已改为调用
-`farm.cli humanize --next`，找不到引擎会报错而不是回退固定节奏。
+[`docs/HUMANIZE.md`](docs/HUMANIZE.md)。旧 shell 调度器的触摸已改为调用
+`farm.cli humanize --next`；部署机上的 `day_cruise.py` / `safe_run` 已改走
+`farm/real_runtime.py`。两处都是找不到引擎/开关关闭就报错。
 
 ### 升版规则（只在夜间）
 

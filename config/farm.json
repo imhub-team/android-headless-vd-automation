@@ -41,6 +41,7 @@
     "risk_signals": ["face", "sms", "risk_control", "captcha"]
   },
   "humanize": {
+    "enabled": true,
     "seed": 20261205,
     "swipe_interval_min_s": 5.0,
     "swipe_interval_max_s": 15.0,

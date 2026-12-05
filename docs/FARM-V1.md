@@ -145,6 +145,9 @@ class TaskDevice(Protocol):
     连续 3 次写 `RISK_HALT` 并当天停跑，不自动恢复。
 11. 每动作 JSONL 字段齐全 + 日汇总（动作数/每分钟/间隔中位数/停顿/风控次数）。
 12. dry-run 1 小时：触摸 ≤360、间隔中位数 5~15s、至少 1 次长停顿、60 秒窗口 ≤6。
+13. 真机脚本接线：`artifacts/day-run/day_cruise.py` / `artifacts/safe-run/*`
+    的 tap/swipe/drag 包装函数必须调用 `HumanizeRuntime`，且内部无固定 sleep；
+    `humanize.enabled=false` 时拒绝启动，不回退旧节奏。
 
 ## 7. 运行与回滚
 
@@ -166,5 +169,7 @@ class TaskDevice(Protocol):
   用虚拟时钟跑 1 小时并输出 DoD 断言。
 - `scripts/auto_pool.sh` / `auto_dual.sh` / `auto_douyin_vd.sh` 的触摸已改为
   调用 `farm.cli humanize --next`；找不到引擎会报错并拒绝固定节奏触摸。
+- 部署机的 `day_cruise.py` / `safe_lib.py` 已改为调用 `farm/real_runtime.py`；
+  `humanize.enabled=false` / `FARM_HUMANIZE_ENABLED=0` 时直接拒绝启动。
 - 回滚：`git revert <commit>`；运行时回滚为恢复旧脚本并删除
   `~/.farm-humanize.json`（下一次从新状态开始）。

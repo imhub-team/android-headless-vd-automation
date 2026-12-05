@@ -89,6 +89,9 @@ def _tupleize(value: Any) -> Any:
 class HumanizeConfig:
     """拟人行为参数。默认值同时写在 ``config/farm.json`` 的 humanize 节。"""
 
+    # 总开关：false 时真机脚本必须拒绝启动，禁止静默退回固定节奏。
+    enabled: bool = True
+
     seed: int = 20261205
 
     # 滑动间隔：对数正态，禁止均匀分布
@@ -221,6 +224,7 @@ class HumanizeConfig:
     def snapshot(self) -> dict[str, Any]:
         """用于 dry-run 结果里证明"结果与配置一致"。"""
         return {
+            "enabled": self.enabled,
             "seed": self.seed,
             "swipe_interval_s": [self.swipe_interval_min_s, self.swipe_interval_max_s],
             "swipe_interval_sigma": self.swipe_interval_sigma,
@@ -865,21 +869,24 @@ class HumanizeEngine:
         *,
         screen_height: int | None = None,
         screen_width: int | None = None,
+        y1: int | None = None,
+        y2: int | None = None,
     ) -> dict[str, Any]:
         height = max(2, int(screen_height or self.cfg.screen_height_px))
         width = max(2, int(screen_width or self.cfg.screen_width_px))
-        ratio = self.rng.uniform(
-            self.cfg.swipe_distance_min_ratio, self.cfg.swipe_distance_max_ratio
-        )
-        distance = int(round(height * ratio))
-        if direction == "up":
-            y1 = int(round(height * self.rng.uniform(0.72, 0.88)))
-            y2 = y1 - distance
-        else:
-            y1 = int(round(height * self.rng.uniform(0.12, 0.28)))
-            y2 = y1 + distance
-        y1 = max(1, min(height - 2, y1))
-        y2 = max(1, min(height - 2, y2))
+        if y1 is None or y2 is None:
+            ratio = self.rng.uniform(
+                self.cfg.swipe_distance_min_ratio, self.cfg.swipe_distance_max_ratio
+            )
+            distance = int(round(height * ratio))
+            if direction == "up":
+                y1 = int(round(height * self.rng.uniform(0.72, 0.88)))
+                y2 = y1 - distance
+            else:
+                y1 = int(round(height * self.rng.uniform(0.12, 0.28)))
+                y2 = y1 + distance
+        y1 = max(1, min(height - 2, int(y1)))
+        y2 = max(1, min(height - 2, int(y2)))
         distance = abs(y2 - y1)
         x = int(round(width * self.rng.uniform(0.35, 0.65)))
         x = max(1, min(width - 2, x))
@@ -994,6 +1001,62 @@ class HumanizeEngine:
             self.state.pause_due = True
         if self.rng.random() < self.cfg.replay_probability:
             self.state.replay_pending = True
+        self._log_action(
+            action_time,
+            action,
+            page=page,
+            task_id=task_id,
+            coins_before=coins_before,
+            coins_after=coins_after,
+        )
+        return action
+
+    def next_drag(
+        self,
+        now: datetime,
+        *,
+        y1: int,
+        y2: int,
+        page: str = "",
+        task_id: str = "",
+        screen_height: int | None = None,
+        screen_width: int | None = None,
+        coins_before: int | float | None = None,
+        coins_after: int | float | None = None,
+    ) -> Action:
+        """业务指定起止 y 的拖动（如任务中心列表）。
+
+        坐标来自页面 OCR/布局，节奏、x、速度、时长、缓动仍由引擎决定；
+        这是 ``next_tap`` 的滑动版本，避免业务为特定距离另写固定节奏。
+        """
+        self._roll_day(now)
+        block = self._blocking_action(now)
+        if block is not None:
+            return block
+        direction = "up" if int(y2) < int(y1) else "down"
+        wait = self._rate_limited_wait(now, self.sample_interval())
+        params = self._make_swipe(
+            direction,
+            screen_height=screen_height,
+            screen_width=screen_width,
+            y1=y1,
+            y2=y2,
+        )
+        action = Action(
+            f"swipe_{direction}",
+            wait,
+            params,
+            touch=True,
+            reason="business_scroll",
+        )
+        action_time = now + timedelta(seconds=wait)
+        self._record_touch(action_time)
+        self.state.total_actions += 1
+        self.state.actions_since_pause += 1
+        self.state.segment_active_s += wait
+        self.state.daily_active_s += wait
+        if self.state.actions_since_pause >= self.state.next_pause_at:
+            self.state.pause_due = True
         self._log_action(
             action_time,
             action,

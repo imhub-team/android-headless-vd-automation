@@ -11,19 +11,22 @@ START="$(date +%s)"
 TMP_WHITELISTS="$(mktemp -d)"
 trap 'rm -rf "$TMP_WHITELISTS"' EXIT
 
-echo "==> [1/6] 单元测试（不接真机、不联网）"
+echo "==> [1/7] 单元测试（不接真机、不联网）"
 python3 -m unittest discover -s tests -t . -v
 
-echo "==> [2/6] 全仓库断言：无付费识别 API / 云端识别凭据"
+echo "==> [2/7] 全仓库断言：无付费识别 API / 云端识别凭据"
 python3 scripts/check_no_paid_api.py
 
-echo "==> [3/6] 全仓库断言：触摸必须走拟人引擎"
+echo "==> [3/7] 全仓库断言：触摸必须走拟人引擎"
 python3 scripts/check_no_hardcoded_touch.py
 
-echo "==> [4/6] 拟人引擎 dry-run 1 小时（虚拟时钟）"
+echo "==> [4/7] 真机执行脚本断言：触摸必须走拟人引擎"
+python3 scripts/check_real_device_touch.py
+
+echo "==> [5/7] 拟人引擎 dry-run 1 小时（虚拟时钟）"
 python3 -m farm.cli humanize --dry-run 3600 --seed 20261205 --out-dir artifacts/humanize
 
-echo "==> [5/6] 生成探路清单（探路机 000，临时白名单验证自动摘除）"
+echo "==> [6/7] 生成探路清单（探路机 000，临时白名单验证自动摘除）"
 for app in douyin kuaishou; do
   cp "config/tasks.$app.json" "$TMP_WHITELISTS/tasks.$app.json"
   python3 -m farm.cli probe \
@@ -34,7 +37,7 @@ for app in douyin kuaishou; do
     --out-dir artifacts
 done
 
-echo "==> [6/6] 生成日报"
+echo "==> [7/7] 生成日报"
 python3 -m farm.cli report \
   --date "2026-12-04" \
   --now "2026-12-04T23:50:00" \

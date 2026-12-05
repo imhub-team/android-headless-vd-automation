@@ -12,11 +12,49 @@ TICK=${TICK:-5}
 TOTAL=${TOTAL:-240}
 SHOT_EVERY=${SHOT_EVERY:-10}
 VDLOG=/data/local/tmp/hlvd.log
+FARM_ROOT=${FARM_ROOT:-$H/android-headless-vd-automation}
+HUMANIZE_STATE=${HUMANIZE_STATE:-$H/.farm-humanize.json}
+HUMANIZE_JSONL=${HUMANIZE_JSONL:-$H/shots/humanize-actions.jsonl}
+SCREEN_H=${SCREEN_H:-1610}
+HUMANIZE_MAX_WAIT=${HUMANIZE_MAX_WAIT:-120}
 
 mkdir -p "$SHOTS"
 ts() { date '+%Y-%m-%d %H:%M:%S'; }
 say() { echo "[$(ts)] $*" >> "$LOG"; }
 R() { "$RISH" -c "$1" 2>&1; }
+
+# 所有触摸必须走拟人引擎 CLI：先按引擎给的时间等待，再执行引擎给的 input 命令。
+humanize_next() {
+  local page="${1:-feed}" display="${2:-0}" out rc cmd wait
+  if [ ! -f "$FARM_ROOT/farm/cli.py" ]; then
+    say "HUMANIZE-ERROR: engine missing at $FARM_ROOT; 拒绝固定节奏触摸"
+    return 2
+  fi
+  out=$(cd "$FARM_ROOT" && PYTHONPATH="$FARM_ROOT" python3 -m farm.cli humanize \
+      --next --state "$HUMANIZE_STATE" --jsonl "$HUMANIZE_JSONL" \
+      --screen-height "$SCREEN_H" --page "$page" --display "$display" --format shell 2>&1)
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    say "HUMANIZE-ERROR: $out"
+    return 3
+  fi
+  case "$out" in
+    *"HALT "*) say "RISK-HALT: $out"; return 4 ;;
+  esac
+  cmd=$(printf '%s\n' "$out" | sed -n 's/^\(SWIPE\|TAP\) //p')
+  wait=$(printf '%s\n' "$out" | sed -n 's/^WAIT //p')
+  wait=${wait:-10}
+  if awk "BEGIN{exit !($wait > $HUMANIZE_MAX_WAIT)}"; then
+    say "HUMANIZE: wait ${wait}s 超过上限 -> ${HUMANIZE_MAX_WAIT}s（保持健康检查）"
+    wait="$HUMANIZE_MAX_WAIT"
+  fi
+  say "HUMANIZE: wait=${wait}s cmd=${cmd:-<rest>}"
+  sleep "$wait"
+  if [ -n "$cmd" ]; then
+    R "$cmd" >/dev/null 2>&1 || { say "HUMANIZE-ERROR: input failed"; return 5; }
+  fi
+  HUMANIZE_WAIT="$wait"
+}
 
 act_of() { R "cmd package resolve-activity --brief $1" 2>/dev/null | tail -1; }
 
@@ -92,8 +130,7 @@ shot() {
 }
 
 swipe_vd() {
-  local x=$((300 + RANDOM % 160)) y1=$((1080 + RANDOM % 140)) y2=$((240 + RANDOM % 160)) d=$((110 + RANDOM % 110))
-  R "input -d $1 swipe $x $y1 $x $y2 $d" >/dev/null
+  humanize_next "feed" "${1:-0}"
 }
 
 send_feishu() {
@@ -115,7 +152,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-say "===== dual scheduler v3 start (A=$PKG_A B=$PKG_B tick=${TICK}s total=${TOTAL}s) ====="
+say "===== dual scheduler v3 start (A=$PKG_A B=$PKG_B humanize=on total=${TOTAL}s) ====="
 
 if command -v flock >/dev/null 2>&1; then
   exec 2021>"$H/.dual.lock"
@@ -139,6 +176,9 @@ while [ $i -lt 20 ]; do
 done
 [ -z "$VID" ] && { say "ERROR: VD start failed"; exit 3; }
 say "VD=Display $VID"
+PHYS=$(R "wm size" 2>/dev/null | sed -n 's/.*Physical size: [0-9]*x\([0-9]*\).*/\1/p' | head -1)
+[ -n "$PHYS" ] && SCREEN_H="$PHYS"
+say "HUMANIZE: on screen_h=$SCREEN_H state=$HUMANIZE_STATE"
 
 ACT_A=$(act_of "$PKG_A"); say "ACT_A=$ACT_A"
 ACT_B=$(act_of "$PKG_B"); say "ACT_B=$ACT_B"
@@ -223,12 +263,11 @@ while : ; do
     continue
   fi
 
-  swipe_vd "$VID"
+  swipe_vd "$VID" || break
   steps=$((steps+1))
   if [ $((steps % SHOT_EVERY)) -eq 0 ]; then
     shot "$SHOTS/vd_$(date +%Y%m%d_%H%M%S).jpg"
   fi
-  sleep $((TICK + RANDOM % 3))
 done
 
 MAIN=$(main_pkg)

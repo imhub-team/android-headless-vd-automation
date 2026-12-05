@@ -156,8 +156,10 @@ cd /root/android-headless-vd-automation
 ./scripts/selftest.sh
 ```
 
-自测会跑单元测试、无付费识别 API 断言，并生成：
+自测会跑单元测试、无付费识别 API 断言、固定节奏/固定坐标断言、拟人引擎
+1 小时 dry-run，并生成：
 
+- `artifacts/humanize/dry-run-3600s.json` / `.md`
 - `artifacts/probe-douyin.md` / `probe-douyin.json`
 - `artifacts/probe-kuaishou.md` / `probe-kuaishou.json`
 - `artifacts/daily-report-YYYYMMDD.md`
@@ -184,12 +186,44 @@ python3 -m farm.cli report --date 2026-12-04 --push
 # 版本机制（见下）
 python3 -m farm.cli version --action status
 
-# 用模拟设备跑一次班次，不接真机
+# 用模拟设备跑一次班次，不接真机；--humanize 随机打散任务并接风控
 python3 -m farm.cli plan --machine 001 --now 2026-12-04T10:00:00
+python3 -m farm.cli plan --machine 001 --humanize --now 2026-12-04T10:00:00
+
+# 拟人引擎：虚拟时钟 dry-run 1 小时（不 sleep、不碰真机）
+python3 -m farm.cli humanize --dry-run 3600 --seed 20261205
+
+# 拟人引擎：产出下一步动作（shell 适配层用；WAIT 是动作执行前的等待）
+python3 -m farm.cli humanize --next --screen-height 1610 --display 12 --format shell
+
+# 记录一次风控命中（设备异常 / 金币已领完 / 验证码 / 人脸 / 滑块）
+python3 -m farm.cli humanize --risk "设备异常，领取失败" --task-id dy_open_chest
+
+# 日汇总（--day 可只汇总某天）
+python3 -m farm.cli humanize --summary artifacts/humanize/actions.jsonl --day 2026-12-08
 ```
 
 飞书推送通过环境变量 `FARM_FEISHU_WEBHOOK` 配置，且只接受
 `open.feishu.cn` / `open.larksuite.com` 域名；未配置时静默跳过。
+
+### 拟人引擎（防风控）
+
+PRD 第七节的落地：所有滑动/点击/停留由 `farm/humanize.py` 统一决策，
+行为参数全部在 `config/farm.json` 的 `humanize` 节，改参数不改代码。
+
+- 间隔对数正态 5~15s、距离 30%~80%、速度 300~900 px/s、1~2 帧缓动；
+- 长停顿每 20~40 条一次、回看 5%、任意 60 秒触摸 ≤6 次；
+- 09:00–23:00、单日 240 分钟、45 分钟一段、段间休息 10~15 分钟、每周随机休 1 天；
+- 命中「设备异常 / 金币已领完 / 验证码 / 人脸 / 滑块」：间隔 ×4、日上限减半；
+  同任务连续 2 次停 2 小时；连续 3 次写 `RISK_HALT` 当天停跑，不自动恢复；
+- 每动作写 `artifacts/humanize/actions.jsonl`，并输出日汇总；
+- `humanize.enabled` 默认 true；命令行 `--no-humanize` / 环境变量
+  `FARM_HUMANIZE_ENABLED=0` 可覆盖。关闭后真机脚本直接停跑，不退回固定节奏。
+
+完整参数、日志字段、真机接入和 dry-run 统计见
+[`docs/HUMANIZE.md`](docs/HUMANIZE.md)。旧 shell 调度器的触摸已改为调用
+`farm.cli humanize --next`；部署机上的 `day_cruise.py` / `safe_run` 已改走
+`farm/real_runtime.py`。两处都是找不到引擎/开关关闭就报错。
 
 ### 升版规则（只在夜间）
 
@@ -210,7 +244,7 @@ python3 -m farm.cli version --action rollback --reason revenue_drop --now 2026-1
 
 | 文件 | 作用 |
 |---|---|
-| `config/farm.json` | 三档阈值、夜间窗口、监控阈值、提现模式 |
+| `config/farm.json` | 三档阈值、夜间窗口、监控阈值、提现模式、`humanize` 拟人参数 |
 | `config/tasks.douyin.json` / `config/tasks.kuaishou.json` | 任务白名单（唯一授权来源） |
 | `config/schedule.json` | 每周班表（星期 / 时段 / App / 单班任务上限） |
 | `config/versions.json` | 版本表（当前 / 上一版 / 灰度状态） |

@@ -63,6 +63,7 @@ def make_executor(
     cfg_overrides=None,
     balances=None,
     now: datetime | None = None,
+    humanizer=None,
 ):
     cfg = Config.load(CONFIG_PATH)
     if cfg_overrides:
@@ -81,5 +82,6 @@ def make_executor(
         clock=clock,
         health_provider=health or HealthScript([healthy()]),
         balances=balances or {},
+        humanizer=humanizer,
     )
     return executor, device, events, clock

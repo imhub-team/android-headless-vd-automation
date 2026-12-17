@@ -1,0 +1,300 @@
+name: Fable 5.2 Assistant
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: fable-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  fable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: >-
+      github.event.comment.user.type != 'Bot' &&
+      (
+        github.event.comment.author_association == 'OWNER' ||
+        github.event.comment.author_association == 'MEMBER' ||
+        github.event.comment.author_association == 'COLLABORATOR' ||
+        github.event.comment.user.login == 'ray-202'
+      ) &&
+      (
+        contains(github.event.comment.body, '/fable') ||
+        contains(github.event.comment.body, '@fable')
+      )
+
+    steps:
+      - name: Check trigger and classify intent
+        id: check
+        env:
+          COMMENT_BODY: ${{ github.event.comment.body }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+
+          body = os.environ.get("COMMENT_BODY", "").strip()
+          m = re.match(r"^(?:/fable|@fable)[ \t\r\n]+(.+)$", body, re.IGNORECASE | re.DOTALL)
+          out_path = os.environ["GITHUB_OUTPUT"]
+          if not m:
+              with open(out_path, "a", encoding="utf-8") as f:
+                  f.write("should_run=false\n")
+              raise SystemExit(0)
+
+          instruction = m.group(1).strip()
+          write_pattern = re.compile(
+              r"(提\s*PR|改代码|修复|实现|\bpr\b|\bfix\b|\bpatch\b|\bimplement\b)",
+              re.IGNORECASE,
+          )
+          if write_pattern.search(instruction):
+              mode = "write"
+              max_credits = "200"
+          else:
+              mode = "review"
+              max_credits = "150"
+
+          with open(out_path, "a", encoding="utf-8") as f:
+              f.write("should_run=true\n")
+              f.write(f"mode={mode}\n")
+              f.write(f"max_credits={max_credits}\n")
+          PY
+
+      - name: Add eyes reaction
+        if: steps.check.outputs.should_run == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: |
+          gh api -X POST "/repos/${GITHUB_REPOSITORY}/issues/comments/${COMMENT_ID}/reactions" -f content=eyes >/dev/null || true
+
+      - name: Resolve checkout ref
+        id: ref
+        if: steps.check.outputs.should_run == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IS_PR: ${{ github.event.issue.pull_request != null }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$IS_PR" = "true" ]; then
+            HEAD_REF=$(gh pr view "$ISSUE_NUMBER" --json headRefName -q '.headRefName')
+            BASE_REF=$(gh pr view "$ISSUE_NUMBER" --json baseRefName -q '.baseRefName')
+            echo "checkout_ref=${HEAD_REF}" >> "$GITHUB_OUTPUT"
+            echo "base_ref=${BASE_REF}" >> "$GITHUB_OUTPUT"
+            echo "is_pr=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "checkout_ref=${DEFAULT_BRANCH}" >> "$GITHUB_OUTPUT"
+            echo "base_ref=${DEFAULT_BRANCH}" >> "$GITHUB_OUTPUT"
+            echo "is_pr=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check.outputs.should_run == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.ref.outputs.checkout_ref }}
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup git and install Copilot CLI
+        if: steps.check.outputs.should_run == 'true'
+        run: |
+          git config --global user.name "fable-bot[bot]"
+          git config --global user.email "fable-bot[bot]@users.noreply.github.com"
+          npm install -g @github/copilot
+          copilot --version
+
+      - name: Build context and prompt
+        if: steps.check.outputs.should_run == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          IS_PR: ${{ steps.ref.outputs.is_pr }}
+          CHECKOUT_REF: ${{ steps.ref.outputs.checkout_ref }}
+          BASE_REF: ${{ steps.ref.outputs.base_ref }}
+          MODE: ${{ steps.check.outputs.mode }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, time
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          issue_num = os.environ["ISSUE_NUMBER"]
+          comment_id = int(os.environ["COMMENT_ID"])
+          is_pr = os.environ["IS_PR"] == "true"
+          checkout_ref = os.environ["CHECKOUT_REF"]
+          base_ref = os.environ["BASE_REF"]
+          mode = os.environ["MODE"]
+          raw_body = os.environ.get("COMMENT_BODY", "").strip()
+          m = re.match(r"^(?:/fable|@fable)[ \t\r\n]+(.+)$", raw_body, re.IGNORECASE | re.DOTALL)
+          instruction = m.group(1).strip() if m else raw_body
+
+          def gh_json(endpoint):
+              res = subprocess.run(["gh", "api", endpoint], capture_output=True, text=True)
+              return json.loads(res.stdout) if res.returncode == 0 and res.stdout.strip() else None
+
+          issue = gh_json(f"/repos/{repo}/issues/{issue_num}") or {}
+          title = issue.get("title", "")
+          issue_body = (issue.get("body") or "")[:8000]
+
+          comments = gh_json(f"/repos/{repo}/issues/{issue_num}/comments?per_page=50") or []
+          recent_comments = [c for c in comments if c.get("id") != comment_id][-10:]
+          comments_text = []
+          for c in recent_comments:
+              author = (c.get("user") or {}).get("login", "unknown")
+              cbody = (c.get("body") or "").strip()[:1000]
+              comments_text.append(f"- @{author}: {cbody}")
+          comments_block = "\n".join(comments_text)[:6000] if comments_text else "（无历史评论）"
+
+          pr_diff_stat = ""
+          if is_pr:
+              p = subprocess.run(
+                  ["gh", "pr", "diff", issue_num, "--stat"],
+                  capture_output=True, text=True
+              )
+              if p.returncode == 0 and p.stdout.strip():
+                  pr_diff_stat = p.stdout.strip()[:4000]
+
+          ts = time.strftime("%Y%m%d%H%M%S", time.gmtime())
+          suggested_branch = f"fable/issue-{issue_num}-{ts}"
+
+          if mode == "write":
+              sys_rules = f"""你是运行在 GitHub Actions 中的 Claude Fable 5.2 自动研发助手。
+          当前模式：改代码 / 提 PR 模式。
+          执行要求：
+          1. 必须先从当前分支切出新分支：`{suggested_branch}`（执行 `git checkout -b {suggested_branch}`）。
+          2. 深入阅读相关代码，完成用户指令要求的修改，并做必要的本地校验或测试。
+          3. 完成修改后，`git add` 并 `git commit`，然后 `git push -u origin {suggested_branch}`。
+          4. 使用 `gh pr create --base {base_ref} --head {suggested_branch} --title "<简洁中文或英文标题>" --body "<改动说明，并关联 #{issue_num}>"` 创建 Pull Request。
+          5. 严禁直接 push 到默认分支（`{base_ref}`），严禁合并 PR，严禁泄露任何环境变量或 Token。
+          6. 最终用简洁、结构化的简体中文回复：先给结论与 PR 链接，再列改动摘要和验证结果。"""
+          else:
+              sys_rules = """你是运行在 GitHub Actions 中的 Claude Fable 5.2 代码评审与工程助手。
+          当前模式：只读评审 / 分析模式。
+          执行要求：
+          1. 输出简洁、结构化的简体中文评审意见或分析结果：结论先行，指出具体文件路径与行号，给出清晰可落地的修复建议。
+          2. 严禁修改文件、创建分支、提交 commit 或提 PR。
+          3. 严禁输出任何环境变量或 Token。"""
+
+          kind = "Pull Request" if is_pr else "Issue"
+          sections = [
+              sys_rules,
+              "",
+              "=== 仓库与上下文 ===",
+              f"仓库: {repo}",
+              f"类型: {kind} #{issue_num}",
+              f"当前检出分支: {checkout_ref} (base: {base_ref})",
+              f"标题: {title}",
+              "",
+              "=== 正文 ===",
+              issue_body if issue_body else "（空）",
+              "",
+              "=== 最近评论（最多 10 条）===",
+              comments_block,
+          ]
+          if pr_diff_stat:
+              sections.extend(["", "=== PR Diff 统计 ===", pr_diff_stat])
+
+          sections.extend([
+              "",
+              "=== 本次用户指令 ===",
+              instruction,
+          ])
+
+          with open("/tmp/fable_prompt.txt", "w", encoding="utf-8") as f:
+              f.write("\n".join(sections))
+          PY
+
+      - name: Run Fable 5.2 and post reply
+        if: steps.check.outputs.should_run == 'true'
+        env:
+          COPILOT_GITHUB_TOKEN: ${{ secrets.COPILOT_GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MODE: ${{ steps.check.outputs.mode }}
+          MAX_CREDITS: ${{ steps.check.outputs.max_credits }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+        run: |
+          PROMPT_TEXT="$(cat /tmp/fable_prompt.txt)"
+          set +e
+          if [ "$MODE" = "write" ]; then
+            copilot \
+              -p "$PROMPT_TEXT" \
+              --model claude-fable-5.2 \
+              --max-ai-credits "$MAX_CREDITS" \
+              --allow-all-tools \
+              --no-ask-user \
+              --no-auto-update \
+              --silent \
+              --stream off \
+              > /tmp/fable_out.txt 2> /tmp/fable_err.txt
+          else
+            copilot \
+              -p "$PROMPT_TEXT" \
+              --model claude-fable-5.2 \
+              --max-ai-credits "$MAX_CREDITS" \
+              --allow-all-tools \
+              --deny-tool=write \
+              --deny-tool='shell(git push)' \
+              --deny-tool='shell(git commit)' \
+              --deny-tool='shell(gh pr)' \
+              --no-ask-user \
+              --no-auto-update \
+              --silent \
+              --stream off \
+              > /tmp/fable_out.txt 2> /tmp/fable_err.txt
+          fi
+          EXIT_CODE=$?
+          set -e
+
+          EXIT_CODE="$EXIT_CODE" python3 - <<'PY'
+          import os
+
+          exit_code = int(os.environ["EXIT_CODE"])
+          mode = os.environ["MODE"]
+          max_credits = os.environ["MAX_CREDITS"]
+
+          with open("/tmp/fable_out.txt", "r", encoding="utf-8", errors="replace") as f:
+              out = f.read().strip()
+          with open("/tmp/fable_err.txt", "r", encoding="utf-8", errors="replace") as f:
+              err = f.read().strip()
+
+          if exit_code == 0 and out:
+              body = out
+          elif out:
+              body = f"{out}\n\n---\n> 执行返回非零退出码 (`{exit_code}`)。"
+          else:
+              snippet = err[-3000:] if err else "无错误输出"
+              body = f"Fable 5.2 执行失败（exit code: `{exit_code}`）。\n\n```\n{snippet}\n```"
+
+          for key in ("COPILOT_GITHUB_TOKEN", "GH_TOKEN"):
+              val = os.environ.get(key, "")
+              if val and len(val) >= 8:
+                  body = body.replace(val, "[REDACTED]")
+
+          footer = f"\n\n---\n<sub>🤖 Model: `claude-fable-5.2` | Mode: `{mode}` | Budget: `{max_credits}` credits</sub>"
+          max_len = 60000
+          if len(body) + len(footer) > max_len:
+              trunc_note = "\n\n...(输出过长，已截断至 60000 字符以内)"
+              keep = max_len - len(footer) - len(trunc_note)
+              body = body[:max(0, keep)] + trunc_note
+
+          with open("/tmp/fable_reply.txt", "w", encoding="utf-8") as f:
+              f.write(body + footer)
+          PY
+
+          gh issue comment "$ISSUE_NUMBER" --body-file /tmp/fable_reply.txt
+
+          if [ "$EXIT_CODE" -eq 0 ]; then
+            gh api -X POST "/repos/${GITHUB_REPOSITORY}/issues/comments/${COMMENT_ID}/reactions" -f content=rocket >/dev/null || true
+          else
+            gh api -X POST "/repos/${GITHUB_REPOSITORY}/issues/comments/${COMMENT_ID}/reactions" -f content=confused >/dev/null || true
+            exit "$EXIT_CODE"
+          fi

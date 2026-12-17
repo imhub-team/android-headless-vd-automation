@@ -40,19 +40,33 @@ jobs:
           import os, re
 
           body = os.environ.get("COMMENT_BODY", "").strip()
-          m = re.match(r"^(?:/fable|@fable)[ \t\r\n]+(.+)$", body, re.IGNORECASE | re.DOTALL)
+          at_trigger = re.compile(r"(?<![A-Za-z0-9._%+-])@fable(?![A-Za-z0-9_-])", re.IGNORECASE)
+          slash_trigger = re.compile(r"(?:^|[\s(（])/fable(?![A-Za-z0-9_-])", re.IGNORECASE)
+
           out_path = os.environ["GITHUB_OUTPUT"]
-          if not m:
+          if not (at_trigger.search(body) or slash_trigger.search(body)):
               with open(out_path, "a", encoding="utf-8") as f:
                   f.write("should_run=false\n")
               raise SystemExit(0)
 
-          instruction = m.group(1).strip()
-          write_pattern = re.compile(
-              r"(提\s*PR|改代码|修复|实现|\bpr\b|\bfix\b|\bpatch\b|\bimplement\b)",
+          cleaned = at_trigger.sub("", body)
+          cleaned = re.sub(r"(?:(?<=^)|(?<=[\s(（]))/fable(?![A-Za-z0-9_-])", "", cleaned, flags=re.IGNORECASE)
+          cleaned = re.sub(r"[ \t]{2,}", " ", cleaned).strip()
+          instruction = cleaned if cleaned else body
+
+          readonly_pattern = re.compile(
+              r"(只读|不改代码|不要改代码|不提\s*PR|不要提\s*PR|不派发实施|read-only|review\s+only)",
               re.IGNORECASE,
           )
-          if write_pattern.search(instruction):
+          write_pattern = re.compile(
+              r"(提\s*PR|创建\s*PR|发\s*PR|改代码|修改代码|修复并提\s*PR|实现并提\s*PR|请修改|请修复|帮我改|帮我修|\b(?:create|open|submit)\s+(?:a\s+)?pr\b|\bpatch\b)",
+              re.IGNORECASE,
+          )
+
+          if readonly_pattern.search(instruction):
+              mode = "review"
+              max_credits = "150"
+          elif write_pattern.search(instruction):
               mode = "write"
               max_credits = "200"
           else:
@@ -133,8 +147,11 @@ jobs:
           base_ref = os.environ["BASE_REF"]
           mode = os.environ["MODE"]
           raw_body = os.environ.get("COMMENT_BODY", "").strip()
-          m = re.match(r"^(?:/fable|@fable)[ \t\r\n]+(.+)$", raw_body, re.IGNORECASE | re.DOTALL)
-          instruction = m.group(1).strip() if m else raw_body
+
+          cleaned = re.sub(r"(?<![A-Za-z0-9._%+-])@fable(?![A-Za-z0-9_-])", "", raw_body, flags=re.IGNORECASE)
+          cleaned = re.sub(r"(?:(?<=^)|(?<=[\s(（]))/fable(?![A-Za-z0-9_-])", "", cleaned, flags=re.IGNORECASE)
+          cleaned = re.sub(r"[ \t]{2,}", " ", cleaned).strip()
+          instruction = cleaned if cleaned else raw_body
 
           def gh_json(endpoint):
               res = subprocess.run(["gh", "api", endpoint], capture_output=True, text=True)
@@ -174,14 +191,16 @@ jobs:
           3. 完成修改后，`git add` 并 `git commit`，然后 `git push -u origin {suggested_branch}`。
           4. 使用 `gh pr create --base {base_ref} --head {suggested_branch} --title "<简洁中文或英文标题>" --body "<改动说明，并关联 #{issue_num}>"` 创建 Pull Request。
           5. 严禁直接 push 到默认分支（`{base_ref}`），严禁合并 PR，严禁泄露任何环境变量或 Token。
-          6. 最终用简洁、结构化的简体中文回复：先给结论与 PR 链接，再列改动摘要和验证结果。"""
+          6. 严禁自己调用 `gh issue comment`、`gh pr comment` 或任何 GitHub API/MCP 工具发表评论！请直接将完整执行结论作为最终答复输出，外部工作流会自动统一发布一条评论。
+          7. 最终用简洁、结构化的简体中文回复：先给结论与 PR 链接，再列改动摘要和验证结果。"""
           else:
               sys_rules = """你是运行在 GitHub Actions 中的 Claude Fable 5.2 代码评审与工程助手。
           当前模式：只读评审 / 分析模式。
           执行要求：
           1. 输出简洁、结构化的简体中文评审意见或分析结果：结论先行，指出具体文件路径与行号，给出清晰可落地的修复建议。
           2. 严禁修改文件、创建分支、提交 commit 或提 PR。
-          3. 严禁输出任何环境变量或 Token。"""
+          3. 严禁自己调用 `gh issue comment`、`gh pr comment` 或任何 GitHub API/MCP 工具发表评论！请直接将完整评审/分析结论作为最终答复输出，外部工作流会自动统一发布一条评论。
+          4. 严禁输出任何环境变量或 Token。"""
 
           kind = "Pull Request" if is_pr else "Issue"
           sections = [
@@ -223,6 +242,7 @@ jobs:
           COMMENT_ID: ${{ github.event.comment.id }}
         run: |
           PROMPT_TEXT="$(cat /tmp/fable_prompt.txt)"
+          rm -f /tmp/fable_out.jsonl /tmp/fable_err.txt /tmp/fable_usage.json
           set +e
           if [ "$MODE" = "write" ]; then
             copilot \
@@ -230,11 +250,15 @@ jobs:
               --model claude-fable-5.2 \
               --max-ai-credits "$MAX_CREDITS" \
               --allow-all-tools \
+              --deny-tool='shell(gh issue)' \
+              --deny-tool='shell(gh issue comment)' \
+              --deny-tool='shell(gh pr comment)' \
               --no-ask-user \
               --no-auto-update \
-              --silent \
+              --output-format json \
+              --usage-output-file /tmp/fable_usage.json \
               --stream off \
-              > /tmp/fable_out.txt 2> /tmp/fable_err.txt
+              > /tmp/fable_out.jsonl 2> /tmp/fable_err.txt
           else
             copilot \
               -p "$PROMPT_TEXT" \
@@ -245,26 +269,87 @@ jobs:
               --deny-tool='shell(git push)' \
               --deny-tool='shell(git commit)' \
               --deny-tool='shell(gh pr)' \
+              --deny-tool='shell(gh pr create)' \
+              --deny-tool='shell(gh pr comment)' \
+              --deny-tool='shell(gh issue)' \
+              --deny-tool='shell(gh issue comment)' \
               --no-ask-user \
               --no-auto-update \
-              --silent \
+              --output-format json \
+              --usage-output-file /tmp/fable_usage.json \
               --stream off \
-              > /tmp/fable_out.txt 2> /tmp/fable_err.txt
+              > /tmp/fable_out.jsonl 2> /tmp/fable_err.txt
           fi
           EXIT_CODE=$?
           set -e
 
           EXIT_CODE="$EXIT_CODE" python3 - <<'PY'
-          import os
+          import json, os, re
 
           exit_code = int(os.environ["EXIT_CODE"])
           mode = os.environ["MODE"]
           max_credits = os.environ["MAX_CREDITS"]
 
-          with open("/tmp/fable_out.txt", "r", encoding="utf-8", errors="replace") as f:
-              out = f.read().strip()
+          ANSI_OSC_RE = re.compile(r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+          ANSI_CSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+          ANSI_ESC_RE = re.compile(r"\x1b[@-Z\\-_]")
+
+          def strip_ansi(text: str) -> str:
+              text = ANSI_OSC_RE.sub("", text)
+              text = ANSI_CSI_RE.sub("", text)
+              text = ANSI_ESC_RE.sub("", text)
+              return text
+
+          with open("/tmp/fable_out.jsonl", "r", encoding="utf-8", errors="replace") as f:
+              raw_out = f.read()
           with open("/tmp/fable_err.txt", "r", encoding="utf-8", errors="replace") as f:
-              err = f.read().strip()
+              err = strip_ansi(f.read()).strip()
+
+          assistant_messages = []
+          jsonl_nano_aiu = None
+          parsed_any_json = False
+
+          for line in raw_out.splitlines():
+              line_s = line.strip()
+              if not line_s:
+                  continue
+              try:
+                  evt = json.loads(line_s)
+              except json.JSONDecodeError:
+                  continue
+              if not isinstance(evt, dict):
+                  continue
+              parsed_any_json = True
+              etype = evt.get("type")
+              data = evt.get("data") or {}
+              if etype == "assistant.message":
+                  content = data.get("content")
+                  if isinstance(content, str) and content.strip():
+                      assistant_messages.append(content.strip())
+              elif etype == "session.usage_checkpoint":
+                  val = data.get("totalNanoAiu")
+                  if isinstance(val, (int, float)):
+                      jsonl_nano_aiu = val
+
+          if assistant_messages:
+              out = strip_ansi(assistant_messages[-1]).strip()
+          elif not parsed_any_json:
+              out = strip_ansi(raw_out).strip()
+          else:
+              out = ""
+
+          used_credits = None
+          if os.path.exists("/tmp/fable_usage.json"):
+              try:
+                  with open("/tmp/fable_usage.json", "r", encoding="utf-8") as uf:
+                      usage_data = json.load(uf)
+                  val = usage_data.get("totalNanoAiu")
+                  if isinstance(val, (int, float)):
+                      used_credits = float(val) / 1e9
+              except Exception:
+                  pass
+          if used_credits is None and jsonl_nano_aiu is not None:
+              used_credits = float(jsonl_nano_aiu) / 1e9
 
           if exit_code == 0 and out:
               body = out
@@ -274,12 +359,19 @@ jobs:
               snippet = err[-3000:] if err else "无错误输出"
               body = f"Fable 5.2 执行失败（exit code: `{exit_code}`）。\n\n```\n{snippet}\n```"
 
+          body = strip_ansi(body)
+
           for key in ("COPILOT_GITHUB_TOKEN", "GH_TOKEN"):
               val = os.environ.get(key, "")
               if val and len(val) >= 8:
                   body = body.replace(val, "[REDACTED]")
 
-          footer = f"\n\n---\n<sub>🤖 Model: `claude-fable-5.2` | Mode: `{mode}` | Budget: `{max_credits}` credits</sub>"
+          if used_credits is not None:
+              credit_str = f"Used: {used_credits:.1f} / {max_credits} credits"
+          else:
+              credit_str = f"Budget: {max_credits} credits"
+
+          footer = f"\n\n---\n<sub>🤖 Model: claude-fable-5.2 | Mode: {mode} | {credit_str}</sub>"
           max_len = 60000
           if len(body) + len(footer) > max_len:
               trunc_note = "\n\n...(输出过长，已截断至 60000 字符以内)"
